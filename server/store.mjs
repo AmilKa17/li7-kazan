@@ -104,7 +104,7 @@ export async function initialize(db,dir,demo) {
   ]
   const credentials=[],prepared=[]
   for(const [login,name,role,job='',cats=[],zones=[],level=0] of demo?accounts:accounts.slice(0,1)){
-    const pass=randomBytes(12).toString('base64url')
+    const pass=login
     prepared.push([login,name,await passwordHash(pass),role,job,JSON.stringify(cats),JSON.stringify(zones),level])
     credentials.push(`${roles[role]} · ${name} ${job}\n${login}   ${pass}\n`)
   }
@@ -114,6 +114,18 @@ export async function initialize(db,dir,demo) {
     if(demo)seed(db)
     writeFileSync(join(dir,'demo-accounts.txt'),credentials.join('\n'),{mode:0o600,flag:'wx'})
   })
+}
+
+export async function refreshDemoPasswords(db,dir){
+  const accounts=['admin','student','student2','student3','staff','electric','master','network','cleaner']
+  const credentials=[]
+  for(const login of accounts){
+    const user=db.one('SELECT id,name,role,job FROM users WHERE login=?',login)
+    if(!user)continue
+    db.run('UPDATE users SET hash=? WHERE id=?',await passwordHash(login),user.id)
+    credentials.push(`${roles[user.role]} · ${user.name} ${user.job||''}\n${login}   ${login}\n`)
+  }
+  if(credentials.length)writeFileSync(join(dir,'demo-accounts.txt'),credentials.join('\n'),{mode:0o600})
 }
 
 function seed(db) {

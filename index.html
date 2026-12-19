@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="app.css">
   <link rel="stylesheet" href="glass.css">
   <link rel="stylesheet" href="account.css">
+  <script defer src="assets/optics.js"></script>
   <script defer src="views.js"></script>
   <script defer src="app.js"></script>
   <script defer src="account.js"></script>
@@ -32,8 +33,8 @@
     <button class="brand" data-page="home">
       <svg class="monogram" width="42" height="46" viewBox="0 0 42 46" fill="none" aria-hidden="true">
         <path fill="currentColor" d="M21 45C17 45 1 29 1 20a20 20 0 1 1 40 0c0 9-16 25-20 25Z"/>
-        <path d="M12 13h18L18 31" stroke="white" stroke-width="5" stroke-linejoin="round"/>
-        <path d="M12 19h8" stroke="#9ee8ff" stroke-width="3"/>
+        <path d="M12 13h18L18 31" stroke="#1a1a1a" stroke-width="5" stroke-linejoin="round"/>
+        <path d="M12 19h8" stroke="#1a1a1a" stroke-width="3"/>
       </svg>
       <span>Наш лицей<small>Лицей-интернат №7 · Казань</small></span>
     </button>
@@ -48,13 +49,17 @@
       <button data-level="2" aria-pressed="false">2 этаж</button>
     </div>
     <div class="controls glass">
-      <button id="top" aria-label="Вид сверху" title="Вид сверху" aria-pressed="false">2D</button>
+      <button id="top" aria-label="Вид сверху" title="Вид сверху" aria-pressed="false"><span>2D</span></button>
       <button id="cut" aria-label="Срез стен" title="Срез стен" aria-pressed="false">
-        <svg viewBox="0 0 24 24"><path d="m3 8 9-5 9 5-9 5-9-5Zm0 5 9 5 9-5M3 17l9 5 9-5"/></svg>
+        <svg viewBox="0 0 24 24">
+          <path class="layer layer-top" pathLength="1" d="m3 8 9-5 9 5-9 5-9-5Z"/>
+          <path class="layer layer-mid" pathLength="1" d="m3 13 9 5 9-5"/>
+          <path class="layer layer-bot" pathLength="1" d="M3 17l9 5 9-5"/>
+        </svg>
       </button>
-      <button id="reset" aria-label="Общий вид" title="Общий вид"><svg viewBox="0 0 24 24"><path d="M4 10a8 8 0 1 1 1 7M4 4v6h6"/></svg></button>
-      <button id="photos" aria-label="Галерея" title="Галерея"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="8" cy="9" r="1.5"/><path d="m3 17 5-4 3 2 4-5 6 6"/></svg></button>
-      <button id="help" aria-label="О модели" title="О модели">i</button>
+      <button id="reset" aria-label="Общий вид" title="Общий вид"><svg viewBox="0 0 24 24"><path pathLength="1" d="M4 10a8 8 0 1 1 1 7M4 4v6h6"/></svg></button>
+      <button id="photos" aria-label="Галерея" title="Галерея"><svg viewBox="0 0 24 24"><rect class="pic-frame" pathLength="1" x="3" y="4" width="18" height="16" rx="3"/><circle class="pic-sun" pathLength="1" cx="8" cy="9" r="1.5"/><path class="pic-draw" pathLength="1" d="m3 17 5-4 3 2 4-5 6 6"/></svg></button>
+      <button id="help" aria-label="О модели" title="О модели"><span>i</span></button>
       <button id="mark" aria-label="Отметить поломку" title="Отметить поломку" aria-pressed="false"></button>
     </div>
     <p id="mark-hint" hidden>Коснитесь места поломки на карте лицея</p>
@@ -72,10 +77,10 @@
   <footer>
     <nav class="glass switch" aria-label="Разделы">
       <i></i>
-      <button data-page="model"><svg viewBox="0 0 24 24"><path d="m3 5 6-2 6 2 6-2v16l-6 2-6-2-6 2Zm6-2v16m6-14v16"/></svg>Карта</button>
-      <button data-page="home"><svg viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="3"/><path d="M8 8h8M8 12h8M8 16h5"/></svg>Заявки</button>
-      <button data-page="mine"><svg viewBox="0 0 24 24"><path d="M5 21V5q0-2 2-2h10q2 0 2 2v16l-7-5z"/></svg><span>Мои</span></button>
-      <button id="avatar" data-page="profile"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-8 16-8 16 0"/></svg>Профиль</button>
+      <button data-page="model"><svg viewBox="0 0 24 24"><path class="map-left" pathLength="1" d="M3 5.2 9 3.2v15.6L3 20.8Z"/><path class="map-mid" pathLength="1" d="M9 3.2 15 5.2v15.6L9 18.8Z"/><path class="map-right" pathLength="1" d="M15 5.2 21 3.2v15.6L15 20.8Z"/></svg>Карта</button>
+      <button data-page="home"><svg viewBox="0 0 24 24"><rect class="note-page" pathLength="1" x="4" y="3" width="16" height="18" rx="3"/><path class="note-line" pathLength="1" d="M8 8h8"/><path class="note-line" pathLength="1" d="M8 12h8"/><path class="note-line" pathLength="1" d="M8 16h5"/></svg>Заявки</button>
+      <button data-page="mine"><svg viewBox="0 0 24 24"><path class="fav" pathLength="1" d="M5 21V5q0-2 2-2h10q2 0 2 2v16l-7-5z"/></svg><span>Мои</span></button>
+      <button id="avatar" data-page="profile"><svg viewBox="0 0 24 24"><circle class="person-head" pathLength="1" cx="12" cy="8" r="4"/><path class="person-body" pathLength="1" d="M4 21c0-8 16-8 16 0"/></svg>Профиль</button>
     </nav>
     <button id="add" data-new="" aria-label="Сообщить о поломке"></button>
   </footer>

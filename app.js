@@ -26,7 +26,7 @@ const icons = {
   heart: '<path d="M12 21C-8 8 7-2 12 7c5-9 20 1 0 14Z"/>',
   pin: '<path d="M19 10q0 5-7 12-7-7-7-12a7 7 0 0 1 14 0Z"/><circle cx="12" cy="10" r="2.3"/>',
 }
-const icon = (name, size = 24) => `<svg aria-hidden="true" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">${icons[name]}</svg>`
+const icon = (name, size = 24) => `<svg aria-hidden="true" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">${icons[name].replaceAll('<path ','<path pathLength="1" ').replaceAll('<rect ','<rect pathLength="1" ').replaceAll('<circle ','<circle pathLength="1" ')}</svg>`
 const text = value => String(value).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
 const categories = {light:'Освещение', wifi:'Интернет', leak:'Сантехника', desk:'Мебель', clean:'Уборка', locker:'Другое'}
 const roles = ['Ученик', 'Сотрудник', 'Администрация', 'Исполнитель']
@@ -65,6 +65,36 @@ function toast(message) {
   noticeTimer = setTimeout(() => $('#notice').classList.remove('show'), 2600)
 }
 
+function primeIcons(root=document) {
+  root.querySelectorAll('svg').forEach(svg => {
+    svg.querySelectorAll('path,rect,circle,line,polyline').forEach(el => {
+      if (!el.getAttribute('pathLength')) el.setAttribute('pathLength','1')
+    })
+  })
+}
+function ink(el) {
+  if (!el || reducedMotion.matches) return
+  primeIcons(el)
+  el.classList.remove('ink')
+  void el.offsetWidth
+  el.classList.add('ink')
+}
+let glassFrame = 0
+document.addEventListener('pointermove', event => {
+  const glass = event.target.closest?.('.glass,dialog')
+  if (!glass || glassFrame) return
+  glassFrame = requestAnimationFrame(() => {
+    glassFrame = 0
+    const box = glass.getBoundingClientRect()
+    glass.style.setProperty('--gx', `${((event.clientX - box.left) / box.width) * 100}%`)
+    glass.style.setProperty('--gy', `${((event.clientY - box.top) / box.height) * 100}%`)
+  })
+}, {passive:true})
+document.addEventListener('click', event => {
+  const button = event.target.closest('button')
+  if (button && !button.closest('#cut,#top,#reset,#help')) ink(button)
+}, true)
+
 function renderChrome() {
   const tab = current === 'search' ? 'home' : current
   document.body.dataset.tab = tab
@@ -74,16 +104,34 @@ function renderChrome() {
   $('#bell').classList.toggle('unread', updates.some(u => !u.read))
   $('#add').hidden = role > 1
   $('#add').innerHTML = icon('plus',27)+'<span>Сообщить о поломке</span>'
+  window.liquid?.refresh()
   $('#add').dataset.new = category
   $('#mark').hidden = !user || role > 1
   $('#mark').innerHTML = icon('pin',20)
   $('nav span').textContent = ['Мои','Мои','Очередь','Работы'][role]
   document.querySelectorAll('nav button').forEach((el,i)=>{
     if(el.dataset.page === tab){
+      const fresh = el.getAttribute('aria-current') !== 'page'
+      el.classList.remove('unfill','fold')
       el.setAttribute('aria-current','page')
       $('nav').style.setProperty('--slot',i)
-    } else el.removeAttribute('aria-current')
+      window.liquid?.select(i)
+      if (fresh) ink(el)
+    } else {
+      if (el.dataset.page === 'mine' && el.getAttribute('aria-current') === 'page' && !reducedMotion.matches) {
+        el.classList.remove('ink')
+        el.classList.add('unfill')
+      }
+      if (el.dataset.page === 'model' && el.getAttribute('aria-current') === 'page' && !reducedMotion.matches) {
+        el.classList.remove('ink')
+        el.classList.add('fold')
+        clearTimeout(el.foldTimer)
+        el.foldTimer = setTimeout(() => el.classList.remove('fold'), 520)
+      }
+      el.removeAttribute('aria-current')
+    }
   })
+  primeIcons()
 }
 
 function row(t) {
@@ -109,7 +157,14 @@ function results() {
   if(list.source!==markup){
     list.innerHTML=markup
     list.source=markup
+    if(list.dataset.write==='1'){
+      list.classList.remove('write')
+      void list.offsetWidth
+      list.classList.add('write')
+      list.dataset.write='0'
+    }
   }
+  window.liquid?.refresh()
   $('#total').textContent = visible.length
 }
 
@@ -138,8 +193,8 @@ function render() {
     </div>
     ${current === 'search' ? `<label class="search">${icon('search',20)}<input id="query" type="search" value="${text(search)}" placeholder="Холл, столовая, класс или номер" aria-label="Поиск по заявкам лицея"></label>` : ''}
     <div class="chips" role="group" aria-label="Статус заявки">${quick.map(key=>`<button data-status="${key}" aria-pressed="${statusFilter===key}">${filters[key]}</button>`).join('')}</div>
-    ${current==='mine' && role===2 ? '<p>Сначала повторные обращения учеников и заявки без исполнителя</p>' : ''}
     </div><section id="results" aria-label="Список заявок"></section>`
+  $('#results').dataset.write='1'
   results()
   $('#results').scrollTop = scroll
 }
@@ -265,8 +320,48 @@ function sheet(title, html) {
   modal.style.removeProperty('transform')
   content.innerHTML = `<h2 id="sheet-title">${text(title)}</h2>${html}`
   updateChoices(content)
+  bindFolds(content)
   if (!modal.open) modal.showModal()
   content.scrollTop = 0
+}
+function bindFolds(root=document){
+  for(const details of root.querySelectorAll('details.fold')){
+    if(details.dataset.fold)continue
+    details.dataset.fold='1'
+    const body=details.querySelector('.fold-body')
+    const summary=details.querySelector('summary')
+    if(!body||!summary)continue
+    summary.addEventListener('click',event=>{
+      if(reducedMotion.matches)return
+      event.preventDefault()
+      const opening=!details.open
+      const seq=String((Number(body.dataset.seq)||0)+1)
+      body.dataset.seq=seq
+      body.dataset.moving='1'
+      if(opening){
+        details.open=true
+        body.style.gridTemplateRows='0fr'
+        requestAnimationFrame(()=>{
+          if(body.dataset.seq===seq)body.style.gridTemplateRows='1fr'
+        })
+      }else{
+        body.style.gridTemplateRows='1fr'
+        requestAnimationFrame(()=>{
+          if(body.dataset.seq===seq)body.style.gridTemplateRows='0fr'
+        })
+      }
+      const finish=()=>{
+        if(body.dataset.seq!==seq)return
+        body.dataset.moving=''
+        body.style.gridTemplateRows=''
+        if(!opening)details.open=false
+      }
+      body.addEventListener('transitionend',event=>{
+        if(event.target===body)finish()
+      },{once:true})
+      setTimeout(finish,480)
+    })
+  }
 }
 function closeSheet() {
   modal.classList.add('leaving')
@@ -291,11 +386,12 @@ function detail(t) {
     ${tracker}
     ${t.description ? `<p>${text(t.description)}</p>` : ''}
     ${t.worker != null ? `<p>${text(t.workerName)} · ${text(t.workerJob)}${t.deadline ? ' · до ' + t.deadline.split('-').reverse().join('.') : ''}${t.priority != null ? ' · ' + ['Обычный','Высокий','Срочный'][t.priority] + ' приоритет' : ''}</p>` : ''}
-    <details class="timeline"><summary>История заявки · ${t.history.length}</summary>
-      ${t.history.map(e=>`<div><b>${text(e.action)}</b><small>${humanTime(e.at)}</small><p>${text(e.note)}</p></div>`).join('')}
+    <details class="timeline fold"><summary>История заявки · ${t.history.length}</summary>
+      <div class="fold-body"><div class="fold-inner">${t.history.map(e=>`<div><b>${text(e.action)}</b><small>${humanTime(e.at)}</small><p>${text(e.note)}</p></div>`).join('')}</div></div>
     </details>
     ${t.review?`<blockquote><b>${t.review.score} / 5 · ${t.review.problem?'Проблема осталась':'Ремонт подтвержден'}</b><p>${text(t.review.comment)}</p></blockquote>`:''}
-    <div id="actions">${actions(t)}</div>`)
+    <div id="actions">${actions(t)}</div>
+    ${role===2?`<button class="delete-ticket" type="button" data-tool="delete" data-id="${t.id}">Удалить заявку</button>`:''}`)
 }
 
 function fileInput(label) {
@@ -442,6 +538,7 @@ modal.onclick = event => {
 }
 $('.close').innerHTML = icon('close',19)
 for(const bar of document.querySelectorAll('.switch')){
+  if(bar.matches('nav')&&window.liquid)continue
   const lens=bar.querySelector('i')
   const buttons=[...bar.querySelectorAll('button')]
   let gesture=null,blockClick=false
@@ -472,6 +569,7 @@ for(const bar of document.querySelectorAll('.switch')){
     }
   }
   bar.addEventListener('pointerdown',event=>{
+    if(bar.matches('nav.live'))return
     if(!event.isPrimary||event.button!==0||gesture)return
     blockClick=false
     const rect=buttons[0].getBoundingClientRect()

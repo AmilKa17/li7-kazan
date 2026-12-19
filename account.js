@@ -1,6 +1,6 @@
 const humanTime=ms=>new Date(ms).toLocaleString('ru-RU',{timeZone:'Europe/Moscow',dateStyle:'short',timeStyle:'short'})
 const humanDay=iso=>iso.split('-').reverse().join('.')
-const roomFloor=id=>[1,6,7,8,9,10].includes(id)?2:1
+const roomFloor=id=>[1,6,7,8,9,10,14].includes(id)?2:1
 let directory=[], requestId=0, saving=false
 
 async function api(path,body,method=body?'POST':'GET'){
@@ -36,25 +36,38 @@ function signOut(){
   window.dispatchEvent(new Event('tickets-changed'))
   login()
 }
-function login(register=false){
+function login(){
   page.innerHTML=`<section class="profiles">
-    <h1>${register?'Регистрация ученика':'Вход в ЛИ7 Казань'}</h1>
-    <p>${register?'Ученик сообщает о поломках в лицее-интернате №7. Сотрудника, исполнителя и администрацию назначает администрация.':'Сообщите о поломке в лицее-интернате №7 и следите за ремонтом.'}</p>
-    <form id="auth" data-mode="${register?'register':'login'}">
-      ${register?'<label>Имя<input name="name" autocomplete="given-name" maxlength="50" required></label>':''}
-      <label>Логин<input name="login" placeholder="${register?'От 3 символов':'Ваш логин'}" required minlength="3" maxlength="40" autocomplete="username" autocapitalize="none" spellcheck="false"></label>
-      <div class="password-field"><label for="pass">Пароль</label><input id="pass" name="password" type="password" placeholder="${register?'Минимум 8 символов':'Ваш пароль'}" minlength="8" maxlength="128" autocomplete="${register?'new-password':'current-password'}" required>
+    <h1>Вход в ЛИ7 Казань</h1>
+    <p>Сообщите о поломке в лицее-интернате №7 и следите за ремонтом. Аккаунт ученика выдает администрация.</p>
+    <form id="auth" data-mode="login">
+      <label>Имя<select name="login" required autocomplete="username"><option value="" disabled selected>Выберите имя</option></select></label>
+      <div class="password-field"><label for="pass">Пароль</label><input id="pass" name="password" type="password" placeholder="Введите пароль" minlength="4" maxlength="128" autocomplete="current-password" required>
       <button id="reveal" type="button" aria-label="Показать пароль" aria-pressed="false">${icon('eye',21)}</button></div>
       <p id="auth-error" role="alert"></p>
-      <button class="primary">${register?'Создать аккаунт ученика':'Войти в лицей'}</button>
-      <button type="button" class="link" id="change-auth">${register?'У меня есть аккаунт':'Зарегистрироваться'}</button>
+      <button class="primary">Войти в лицей</button>
     </form></section>`
-  $('#change-auth').onclick=()=>login(!register)
   $('#reveal').onclick=()=>{
     const visible=$('#pass').type==='password'
     $('#pass').type=visible?'text':'password'
     $('#reveal').setAttribute('aria-pressed',visible)
   }
+  fillLoginNames()
+}
+async function fillLoginNames(){
+  const select=$('#auth [name=login]')
+  if(!select)return
+  try{
+    const people=await api('/accounts')
+    if(!select.isConnected)return
+    select.replaceChildren(new Option('Выберите имя','',true,true))
+    select.options[0].disabled=true
+    for(const person of people){
+      const role=person.job||roles[person.role]||''
+      select.add(new Option(role?`${person.name} · ${role}`:person.name,person.login))
+    }
+    updateChoices($('#auth'))
+  }catch(e){showError(e)}
 }
 async function sync(quiet=false){
   const seq=++requestId
@@ -120,8 +133,34 @@ function actions(t){
 }
 async function users(){
   directory=await api('/admin/users')
-  sheet('Учетные записи ЛИ7',directory.map(u=>`<button class="row" data-edit="${u.id}" ${u.id===user.id?'disabled':''}>
-    <span><b>${text(u.name)} · ${text(u.login)}</b><small>${roles[u.role]} ${u.enabled?'':'· Отключен'}</small></span>${icon('right',17)}</button>`).join(''))
+  sheet('Учетные записи ЛИ7',`<button class="primary" type="button" data-tool="add-student">Добавить ученика</button>
+    ${directory.map(u=>`<button class="row" data-edit="${u.id}" ${u.id===user.id?'disabled':''}>
+    <span><b>${text(u.name)} · ${text(u.login)}</b><small>${roles[u.role]} ${u.enabled?'':'· Отключен'}</small></span>${icon('right',17)}</button>`).join('')}`)
+}
+function addStudent(){
+  sheet('Новый ученик',`<form id="new-student">
+    <label>Имя<input name="name" autocomplete="given-name" maxlength="50" required></label>
+    <label>Логин<input name="login" placeholder="От 3 символов" required minlength="3" maxlength="40" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+    <div class="password-field"><label for="new-pass">Пароль</label><input id="new-pass" name="password" type="password" placeholder="Минимум 4 символа" minlength="4" maxlength="128" autocomplete="new-password" required>
+    <button id="reveal-new" type="button" aria-label="Показать пароль" aria-pressed="false">${icon('eye',21)}</button></div>
+    <button class="primary">Создать аккаунт ученика</button></form>`)
+  $('#reveal-new').onclick=()=>{
+    const visible=$('#new-pass').type==='password'
+    $('#new-pass').type=visible?'text':'password'
+    $('#reveal-new').setAttribute('aria-pressed',visible)
+  }
+}
+function confirmExit(){
+  sheet('Выход из аккаунта',`<p>Вы точно хотите выйти?</p>
+    <button class="primary" type="button" data-tool="exit-confirm">Выйти</button>
+    <button class="glass stay" type="button" data-action="close">Остаться</button>`)
+}
+function confirmDelete(id){
+  const ticket=find(id)
+  if(!ticket||role!==2)return
+  sheet('Удаление заявки',`<p>Удалить заявку №${ticket.id}? Ее нельзя будет восстановить.</p>
+    <button class="primary" type="button" data-tool="delete-confirm" data-id="${ticket.id}">Удалить заявку</button>
+    <button class="glass stay" type="button" data-action="close">Оставить заявку</button>`)
 }
 function editUser(id){
   const u=directory.find(item=>item.id===Number(id))
@@ -152,24 +191,26 @@ function bars(title,rows){
   return `<h3>${title}</h3>`+rows.map(([label,n])=>`<div class="bar"><span>${text(label)}</span><b>${n}</b>
     <progress max="${rows[0][1]}" value="${n}"></progress></div>`).join('')
 }
-async function analytics([from,to]=range('month')){
+let reportKey='month'
+async function analytics([from,to]=range('month'), key=reportKey){
+  reportKey=key
   const query=new URLSearchParams({from,to})
   const data=await api(`/admin/report?${query}`)
   const labels={created:'Поступило',solved:'Решено',rejected:'Отклонено',hours:'Время, ч',onTime:'В срок, %',rating:'Оценка из 5'}
   sheet('Аналитика лицея',`
-    <div class="levels">${[['day','День'],['week','7 дней'],['month','Месяц'],['year','Год']].map(([key,label])=>`<button data-range="${key}">${label}</button>`).join('')}</div>
+    <div class="levels glass">${[['day','День'],['week','7 дней'],['month','Месяц'],['year','Год']].map(([key,label])=>`<button data-range="${key}" aria-pressed="${reportKey===key}">${label}</button>`).join('')}</div>
     <form id="dates"><div class="pair"><label>С<input name="from" type="date" value="${from}" required></label><label>По<input name="to" type="date" value="${to}" required></label></div>
     <button class="primary">Показать отчет</button></form>
     <div class="exports">${['xlsx','pdf'].map(f=>`<a href="/api/admin/report?${query}&format=${f}" download>Скачать ${f==='xlsx'?'Excel':'PDF'}</a>`).join('')}</div>
     <div class="metrics">${Object.entries(labels).map(([k,label])=>`<div><small>${label}</small><b>${data.period[k]??'нет данных'}</b>
       <small>Было: ${data.previous[k]??'нет данных'}</small></div>`).join('')}</div>
-    <p>Сравнение с предыдущим периодом той же длины. Просрочено сейчас: ${data.overdue}.</p>
     ${bars('Категории',data.categories)}${bars('Частые места',data.places.slice(0,8))}
     <h3>Исполнители</h3>${data.staff.map(s=>`<p><b>${text(s.name)}</b> · сейчас ${s.load} · решено ${s.solved} · ${s.rating??'нет оценок'}</p>`).join('')}
     <h3>Отзывы · ${data.reviews.length}</h3>${data.reviews.map(r=>`<button class="row" data-detail="${r.ticket}"><span>
       <b>№${r.ticket} · ${text(r.name)} · ${r.score}/5</b><small>${r.problem?'Нужна проверка':'Подтверждено'} · ${text(r.comment)}</small></span>${icon('right',16)}</button>`).join('')}
-    <details><summary>Поступили или закрыты · ${data.tickets.length}</summary>${data.tickets.map(([id,title])=>`<button class="row" data-detail="${id}">№${id} · ${text(title)}</button>`).join('')}</details>`)
+    <details class="fold"><summary>Поступили или закрыты · ${data.tickets.length}</summary><div class="fold-body"><div class="fold-inner">${data.tickets.map(([id,title])=>`<button class="row" data-detail="${id}">№${id} · ${text(title)}</button>`).join('')}</div></div></details>`)
   modal.classList.add('wide')
+  bindFolds(content)
 }
 
 document.addEventListener('click',async event=>{
@@ -178,10 +219,20 @@ document.addEventListener('click',async event=>{
   const d=button.dataset
   try{
     if(d.tool==='album')showGallery(walkIndex)
-    if(d.tool==='exit'){await api('/logout',{});signOut()}
+    if(d.tool==='exit')confirmExit()
+    if(d.tool==='exit-confirm'){await api('/logout',{});signOut()}
+    if(d.tool==='delete')confirmDelete(d.id)
+    if(d.tool==='delete-confirm'){
+      button.disabled=true
+      const result=await api('/tickets/'+d.id,null,'DELETE')
+      closeSheet()
+      await sync(true)
+      toast(result.message)
+    }
     if(d.tool==='users')await users()
+    if(d.tool==='add-student')addStudent()
     if(d.edit)editUser(d.edit)
-    if(d.tool==='report'||d.range)await analytics(range(d.range||'month'))
+    if(d.tool==='report'||d.range)await analytics(range(d.range||'month'), d.range||'month')
     if(d.tool==='support'){
       const ticket=find(d.id)
       button.disabled=true
@@ -208,9 +259,12 @@ document.addEventListener('submit',async event=>{
   if(event.submitter)event.submitter.disabled=true
   try{
     if(form.id==='auth'){
-      await api('/auth/'+form.dataset.mode,values)
+      await api('/auth/login',values)
       await sync()
-    }else if(form.id==='dates')await analytics([values.from,values.to])
+    }else if(form.id==='new-student'){
+      await api('/admin/users',values)
+      await users()
+    }else if(form.id==='dates')await analytics([values.from,values.to],'')
     else if(form.id==='account'){
       await api('/admin/users/'+form.dataset.id,{...values,cats:data.getAll('cats'),zones:data.getAll('zones').map(Number)},'PATCH')
       await sync(true)

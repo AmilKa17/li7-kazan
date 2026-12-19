@@ -1,27 +1,79 @@
 // Geometry, cameras and gallery from the supplied Lyceum7 reconstruction.
 const gallery = [1,6,5,9,10]
 let walkIndex=1
+let galleryIndex=1
+let walkToken=0
+let galleryToken=0
+let walkSwiped=false
 const walk=$('#walk')
-function changeView(offset){
+const photoReady=new Map()
+function roomTitle(id){return rooms[id-1]?.[0]||'Лицей'}
+function photoSrc(id){return `assets/render-${id}.jpg`}
+function ensurePhoto(id){
+  if(!photoReady.has(id)){
+    photoReady.set(id,new Promise(resolve=>{
+      const image=new Image()
+      image.decoding='async'
+      const done=()=>resolve()
+      image.onload=done
+      image.onerror=done
+      image.src=photoSrc(id)
+      if(image.complete)done()
+    }))
+  }
+  return photoReady.get(id)
+}
+gallery.forEach(ensurePhoto)
+async function changeView(offset){
   walkIndex=(walkIndex+offset+gallery.length)%gallery.length
   const id=gallery[walkIndex]
-  const image=new Image()
-  image.alt=''
-  image.src=`assets/render-${id}.jpg`
-  image.onload=()=>{
-    if(gallery[walkIndex]!==id)return
-    const old=walk.querySelector('img')
-    old.after(image)
-    walk.querySelector('b').textContent=rooms[id-1][0]
-    if(reducedMotion.matches)old.remove()
-    else image.animate([{opacity:0,scale:1.02},{opacity:1,scale:1}],{duration:520,easing:'cubic-bezier(.22,1,.36,1)'}).onfinish=()=>old.remove()
+  const token=++walkToken
+  walk.querySelector('b').textContent=roomTitle(id)
+  await ensurePhoto(id)
+  if(token!==walkToken)return
+  const img=walk.querySelector('img')
+  if(!img)return
+  const src=photoSrc(id)
+  if(img.getAttribute('src')===src)return
+  img.getAnimations().forEach(animation=>animation.cancel())
+  if(reducedMotion.matches){
+    img.style.opacity=''
+    img.src=src
+    return
   }
+  const hide=img.animate([{opacity:1},{opacity:0}],{duration:140,easing:'ease',fill:'forwards'})
+  await hide.finished.catch(()=>{})
+  if(token!==walkToken){hide.cancel();img.style.opacity='';return}
+  img.src=src
+  await img.decode().catch(()=>{})
+  if(token!==walkToken){hide.cancel();img.style.opacity='';return}
+  hide.cancel()
+  const show=img.animate([{opacity:0,scale:1.02},{opacity:1,scale:1}],{duration:420,easing:'cubic-bezier(.22,1,.36,1)',fill:'forwards'})
+  await show.finished.catch(()=>{})
+  if(token===walkToken){show.cancel();img.style.opacity=''}
 }
 for(const button of walk.querySelectorAll('[data-move]')){
+  button.type='button'
   button.innerHTML=icon(button.dataset.move==='1'?'arrow':'back',20)
   button.onclick=()=>changeView(+button.dataset.move)
 }
+let walkStart=null
+walk.addEventListener('pointerdown',e=>{
+  if(!e.isPrimary||e.target.closest('button')){walkStart=null;return}
+  walkStart={x:e.clientX,y:e.clientY}
+})
+walk.addEventListener('pointerup',e=>{
+  if(!walkStart)return
+  const dx=e.clientX-walkStart.x,dy=e.clientY-walkStart.y
+  walkStart=null
+  if(Math.abs(dx)>36&&Math.abs(dx)>Math.abs(dy)*1.4){
+    walkSwiped=true
+    changeView(dx<0?1:-1)
+  }
+})
+walk.addEventListener('pointercancel',()=>{walkStart=null})
 walk.addEventListener('click',e=>{
+  if(walkSwiped){walkSwiped=false;return}
   if(e.target.closest('#walk-gallery,img'))showGallery(walkIndex)
 })
 function bindGalleryImage(image){
@@ -35,52 +87,235 @@ function bindGalleryImage(image){
     if(!start)return
     const dx=e.clientX-start.x,dy=e.clientY-start.y
     start=null
-    if(Math.abs(dx)>36&&Math.abs(dx)>Math.abs(dy)*1.4)(dx>0?$('#prev'):$('#next')).click()
+    if(Math.abs(dx)>36&&Math.abs(dx)>Math.abs(dy)*1.4)showGallery(galleryIndex+(dx>0?-1:1))
   }
   image.onpointercancel=()=>{start=null}
 }
-function showGallery(index) {
-  const id = gallery[index]
-  const title=`Галерея ЛИ7 · ${index+1} / ${gallery.length}`
+function bindGalleryControls(){
+  const prev=$('#prev'),next=$('#next')
+  if(!prev||!next)return
+  prev.type='button'
+  next.type='button'
+  prev.onclick=()=>showGallery(galleryIndex-1)
+  next.onclick=()=>showGallery(galleryIndex+1)
+}
+async function showGallery(index) {
+  galleryIndex=(index+gallery.length)%gallery.length
+  const id = gallery[galleryIndex]
+  const title=`Галерея ЛИ7 · ${galleryIndex+1} / ${gallery.length}`
   const current=$('#gallery-image')
   if(modal.open&&current&&$('#sheet-title')?.textContent.startsWith('Галерея')){
+    const token=++galleryToken
     $('#sheet-title').textContent=title
-    current.parentElement.querySelector('.gallery-controls b').textContent=rooms[id-1][0]
+    current.parentElement.querySelector('.gallery-controls b').textContent=roomTitle(id)
+    bindGalleryControls()
+    await ensurePhoto(id)
+    if(token!==galleryToken)return
+    current.getAnimations().forEach(animation=>animation.cancel())
     if(reducedMotion.matches){
-      current.src=`assets/render-${id}.jpg`
-      current.alt=rooms[id-1][0]
-    }else{
-      current.style.opacity='0'
-      const next=new Image()
-      next.id='gallery-image'
-      next.alt=rooms[id-1][0]
-      next.style.opacity='0'
-      next.src=`assets/render-${id}.jpg`
-      next.onload=()=>{
-        current.replaceWith(next)
-        bindGalleryImage(next)
-        requestAnimationFrame(()=>{next.style.opacity='1'})
-      }
+      current.style.opacity=''
+      current.src=photoSrc(id)
+      current.alt=roomTitle(id)
+      return
     }
+    const hide=current.animate([{opacity:1},{opacity:0}],{duration:120,easing:'ease',fill:'forwards'})
+    await hide.finished.catch(()=>{})
+    if(token!==galleryToken){hide.cancel();current.style.opacity='';return}
+    current.src=photoSrc(id)
+    current.alt=roomTitle(id)
+    await current.decode().catch(()=>{})
+    if(token!==galleryToken){hide.cancel();current.style.opacity='';return}
+    hide.cancel()
+    const show=current.animate([{opacity:0},{opacity:1}],{duration:220,easing:'cubic-bezier(.22,1,.36,1)',fill:'forwards'})
+    await show.finished.catch(()=>{})
+    if(token===galleryToken){show.cancel();current.style.opacity=''}
     return
   }
   sheet(title,`
-    <img id="gallery-image" src="assets/render-${id}.jpg" alt="${rooms[id-1][0]}">
+    <img id="gallery-image" src="${photoSrc(id)}" alt="${roomTitle(id)}">
     <div class="gallery-controls"><button id="prev" aria-label="Назад">${icon('back')}</button>
-    <b>${rooms[id-1][0]}</b><button id="next" aria-label="Далее">${icon('arrow')}</button></div>`)
-  $('#prev').onclick = ()=>showGallery((index+gallery.length-1)%gallery.length)
-  $('#next').onclick = ()=>showGallery((index+1)%gallery.length)
+    <b>${roomTitle(id)}</b><button id="next" aria-label="Далее">${icon('arrow')}</button></div>`)
+  bindGalleryControls()
   bindGalleryImage($('#gallery-image'))
 }
-$('#photos').onclick = ()=>showGallery(Math.max(0,gallery.indexOf(+$('#view').value)))
-$('#help').onclick = ()=>sheet('О карте лицея',`<p>Лицей-интернат №7, Казань. На карте снятые участки: лестница, коридор, столовая, холл, классы и шкафчики. Масштаб и положение комнат приблизительные.</p>
+$('#photos').onclick = ()=>{
+  ink($('#photos'))
+  showGallery(Math.max(0,gallery.indexOf(+$('#view').value)))
+}
+$('#help').onclick = ()=>{
+  ink($('#help'))
+  sheet('О карте лицея',`<p>Лицей-интернат №7, Казань. На карте лестница, коридор, вестибюль, столовая, раздача, холлы, классы и шкафчики. Масштаб и положение комнат приблизительные.</p>
   <p>Поверните модель одним пальцем. Двумя пальцами можно перемещать и приближать ее. Выберите этаж сверху или помещение внизу.</p>
   <p>Чтобы сообщить о поломке, нажмите кнопку с булавкой и коротко коснитесь нужного места на модели. Затем заполните обращение.</p>
   <p>Внутри помещения проведите по экрану для осмотра, перемещайтесь стрелками или WASD. На клавиатуре Q и E меняют высоту. Кнопка со стрелкой по кругу вернет общий вид.</p>`)
+}
 rooms.forEach(([label],i)=>$('#view').add(new Option(label,i+1)))
 $('#view').disabled=true
 updateChoices($('.tour'))
 
+function paintCanvas(draw){
+  const canvas=document.createElement('canvas')
+  canvas.width=canvas.height=512
+  draw(canvas.getContext('2d'),canvas.width)
+  return canvas
+}
+function makeTexture(T,canvas,repeat){
+  const texture=new T.Texture(canvas)
+  texture.wrapS=texture.wrapT=1000
+  texture.repeat.set(repeat,repeat)
+  texture.anisotropy=8
+  texture.needsUpdate=true
+  return texture
+}
+function ensureUV(T,geometry,obj){
+  if(geometry.attributes.uv||!geometry.attributes.position)return
+  const pos=geometry.attributes.position,nrm=geometry.attributes.normal
+  const uv=new Float32Array(pos.count*2)
+  const point=new T.Vector3(),normal=new T.Vector3()
+  for(let i=0;i<pos.count;i++){
+    point.fromBufferAttribute(pos,i)
+    if(obj)obj.localToWorld(point)
+    const x=point.x,y=point.y,z=point.z
+    let nx=0,ny=1,nz=0
+    if(nrm){
+      normal.set(nrm.getX(i),nrm.getY(i),nrm.getZ(i))
+      if(obj)normal.transformDirection(obj.matrixWorld)
+      nx=Math.abs(normal.x);ny=Math.abs(normal.y);nz=Math.abs(normal.z)
+    }
+    if(ny>=nx&&ny>=nz){uv[i*2]=x*.42;uv[i*2+1]=z*.42}
+    else if(nx>=nz){uv[i*2]=z*.42;uv[i*2+1]=y*.42}
+    else{uv[i*2]=x*.42;uv[i*2+1]=y*.42}
+  }
+  geometry.setAttribute('uv',new T.BufferAttribute(uv,2))
+}
+function worldBox(T,obj){
+  if(!obj.geometry.boundingBox)obj.geometry.computeBoundingBox()
+  const b=obj.geometry.boundingBox
+  const box={min:[Infinity,Infinity,Infinity],max:[-Infinity,-Infinity,-Infinity],name:obj.material?.name||obj.name}
+  for(const x of [b.min.x,b.max.x])for(const y of [b.min.y,b.max.y])for(const z of [b.min.z,b.max.z]){
+    const corner=obj.localToWorld(new T.Vector3(x,y,z))
+    box.min[0]=Math.min(box.min[0],corner.x);box.min[1]=Math.min(box.min[1],corner.y);box.min[2]=Math.min(box.min[2],corner.z)
+    box.max[0]=Math.max(box.max[0],corner.x);box.max[1]=Math.max(box.max[1],corner.y);box.max[2]=Math.max(box.max[2],corner.z)
+  }
+  return box
+}
+function finishLook(T,root){
+  const plaster=makeTexture(T,paintCanvas((ctx,s)=>{
+    ctx.fillStyle='#f0e7d8'
+    ctx.fillRect(0,0,s,s)
+    for(let i=0;i<2200;i++){
+      ctx.fillStyle=`rgba(118,102,80,${.025+Math.random()*.045})`
+      ctx.fillRect(Math.random()*s,Math.random()*s,1+Math.random()*2.4,1+Math.random()*2.4)
+    }
+    for(let i=0;i<18;i++){
+      ctx.fillStyle=`rgba(168,150,124,${.03+Math.random()*.03})`
+      ctx.beginPath()
+      ctx.ellipse(Math.random()*s,Math.random()*s,18+Math.random()*40,8+Math.random()*18,Math.random()*Math.PI,0,Math.PI*2)
+      ctx.fill()
+    }
+  }),2.4)
+  const tile=makeTexture(T,paintCanvas((ctx,s)=>{
+    const n=8,g=s/n
+    for(let y=0;y<n;y++)for(let x=0;x<n;x++){
+      const shade=214+((x*13+y*7)%11)
+      ctx.fillStyle=`rgb(${shade},${shade-6},${shade-16})`
+      ctx.fillRect(x*g+1.5,y*g+1.5,g-3,g-3)
+    }
+    ctx.strokeStyle='#c4bbaa'
+    ctx.lineWidth=3
+    for(let i=0;i<=n;i++){
+      ctx.beginPath();ctx.moveTo(i*g,0);ctx.lineTo(i*g,s);ctx.stroke()
+      ctx.beginPath();ctx.moveTo(0,i*g);ctx.lineTo(s,i*g);ctx.stroke()
+    }
+  }),5)
+  const wood=makeTexture(T,paintCanvas((ctx,s)=>{
+    ctx.fillStyle='#8a5a32'
+    ctx.fillRect(0,0,s,s)
+    for(let y=0;y<s;y++){
+      const wave=Math.sin(y*.11)*8+Math.sin(y*.037)*14
+      ctx.fillStyle=`rgba(70,38,16,${.07+((y*17)%13)/90})`
+      ctx.fillRect(0,y,s,1)
+      ctx.fillStyle='rgba(120,72,36,.08)'
+      ctx.fillRect(wave+s*.2,y,2,1)
+    }
+  }),1.6)
+  const ceiling=makeTexture(T,paintCanvas((ctx,s)=>{
+    ctx.fillStyle='#f4f1ea'
+    ctx.fillRect(0,0,s,s)
+    ctx.strokeStyle='#d5d0c6'
+    ctx.lineWidth=4
+    for(let i=0;i<=4;i++){
+      ctx.beginPath();ctx.moveTo(i*s/4,0);ctx.lineTo(i*s/4,s);ctx.stroke()
+      ctx.beginPath();ctx.moveTo(0,i*s/4);ctx.lineTo(s,i*s/4);ctx.stroke()
+    }
+  }),3)
+  const maps={
+    wall:plaster,plaster:plaster,lime:plaster,trim:plaster,LightWhite:plaster,cream:plaster,
+    marble:tile,marbleB:tile,marbleC:tile,grey:tile,porcelain:tile,
+    DarkWood:wood,woodend:wood,caramel:wood,cork:wood
+  }
+  const metals=new Set(['steel','silver','ash','alu','metal'])
+  const skipFill=new Set(['glass','frost','blind','day','snowL','snowR','slats','slats2','smoke','print','logo','paper'])
+  root.updateMatrixWorld(true)
+  root.traverse(obj=>{
+    if(!obj.isMesh||!obj.material)return
+    const mat=obj.material
+    const box=worldBox(T,obj)
+    const size=box.max.map((v,i)=>v-box.min[i])
+    if(maps[mat.name]&&!mat.map){
+      ensureUV(T,obj.geometry,obj)
+      mat.map=maps[mat.name]
+      mat.needsUpdate=true
+    }else if(!mat.map&&size[1]<.22&&Math.max(size[0],size[2])>3.2&&(mat.name==='plain'||mat.name==='white')){
+      ensureUV(T,obj.geometry,obj)
+      mat.map=ceiling
+      mat.needsUpdate=true
+    }
+    if(metals.has(mat.name)){mat.metalness=.62;mat.roughness=.34}
+    else if(mat.name==='wall'||mat.name==='plaster'||mat.name==='lime')mat.roughness=.84
+    else if(mat.map)mat.roughness=Math.min(mat.roughness??.58,.5)
+  })
+  const groups={1:new T.Scene(),2:new T.Scene()}
+  groups[1].name='L1_Fillers'
+  groups[2].name='L2_Fillers'
+  const walls=[]
+  root.traverse(obj=>{
+    if(!obj.isMesh||!obj.material||obj.material.transparent)return
+    if(skipFill.has(obj.material.name))return
+    const part=obj.parent?.name||obj.name||''
+    const floor=part.startsWith('L2')||part.startsWith('LC2')?2:part.startsWith('L1')||part.startsWith('LC1')||part.startsWith('LS')?1:0
+    if(!floor)return
+    const box=worldBox(T,obj)
+    const size=box.max.map((v,i)=>v-box.min[i])
+    if(size[1]<1.1||Math.min(size[0],size[2])>.3||Math.max(size[0],size[2])<.35)return
+    walls.push({...box,floor,part})
+  })
+  const wall=new T.MeshStandardMaterial({color:0xe8dfd0,roughness:.84,map:plaster})
+  for(let i=0;i<walls.length;i++)for(let j=i+1;j<walls.length;j++){
+    const a=walls[i],b=walls[j]
+    if(a.floor!==b.floor)continue
+    for(const axis of [0,2]){
+      const gap=a.max[axis]<b.min[axis]?b.min[axis]-a.max[axis]:b.max[axis]<a.min[axis]?a.min[axis]-b.max[axis]:0
+      if(gap<.008||gap>.12)continue
+      const other=axis===0?2:0
+      const lo=Math.max(a.min[other],b.min[other]),hi=Math.min(a.max[other],b.max[other])
+      if(hi-lo<.18)continue
+      const y0=Math.max(a.min[1],b.min[1]),y1=Math.min(a.max[1],b.max[1])
+      if(y1-y0<.8)continue
+      const size=[.06,y1-y0,.06]
+      size[axis]=gap+.016
+      size[other]=hi-lo
+      const mesh=new T.Mesh(new T.BoxGeometry(...size),wall)
+      const pos=[0,(y0+y1)/2,0]
+      pos[axis]=a.max[axis]<b.min[axis]?(a.max[axis]+b.min[axis])/2:(b.max[axis]+a.min[axis])/2
+      pos[other]=(lo+hi)/2
+      mesh.position.set(...pos)
+      mesh.castShadow=mesh.receiveShadow=true
+      groups[a.floor].add(mesh)
+    }
+  }
+  return [groups[1],groups[2]]
+}
 let pendingLocation
 function queueLocation(event){ pendingLocation=event.detail }
 window.addEventListener('locate',queueLocation)
@@ -124,10 +359,12 @@ async function startModel(){
   data.scene.traverse(obj=>{
     if(!obj.isMesh) return
     obj.receiveShadow=obj.castShadow=!obj.material.transparent
-    if(obj.material.map) obj.material.map.anisotropy=4
+    if(obj.material.map) obj.material.map.anisotropy=8
     if(obj.material.transparent) Object.assign(obj.material,{depthWrite:false,side:T.front})
+    else obj.material.side=T.both
     if(!obj.geometry.boundingBox) obj.geometry.computeBoundingBox()
   })
+  data.scene.add(...finishLook(T,data.scene))
   parent.append(canvas)
   let flat=false,cut=false,inside=false,dirty=true,transition=null,look=null
   let yaw=0,pitch=0,spinX=0,spinY=0,coasting=false
@@ -330,13 +567,14 @@ async function startModel(){
   function refresh(){
     updateChoices($('.tour'))
     if(marking&&(!user||role>1))setMarking(false)
-    note.textContent=marking?'Отметка поломки: коснитесь места на карте':inside?rooms[activeRoom-1][0]:'Карта ЛИ7 · снятые участки двух этажей'
+    note.textContent=marking?'Отметка поломки: коснитесь места на карте':inside?rooms[activeRoom-1][0]:''
+    note.hidden=!note.textContent
     $('#mark').hidden=!user||role>1
     parent.classList.toggle('interior',inside)
     $('#fly').hidden=!inside
     $('#cut').setAttribute('aria-pressed',cut)
     $('#top').setAttribute('aria-pressed',flat)
-    $('#top').textContent=flat?'3D':'2D'
+    $('#top span').textContent=flat?'3D':'2D'
     $('#floors').style.setProperty('--slot',floor)
     document.querySelectorAll('[data-level]').forEach(el=>el.setAttribute('aria-pressed',+el.dataset.level===floor))
     orbit.enabled=!inside
@@ -421,11 +659,11 @@ async function startModel(){
   $('#view').disabled=false
   $('#view').onchange=e=>{visit(+e.target.value);e.target.blur()}
   for(const el of document.querySelectorAll('[data-level]')){
-    el.onclick=()=>{floor=+el.dataset.level;cut=flat=false;overview()}
+    el.onclick=()=>{ink(el);floor=+el.dataset.level;cut=flat=false;overview()}
   }
-  $('#reset').onclick=()=>{floor=0;cut=flat=false;overview()}
-  $('#top').onclick=()=>{flat=!flat;overview()}
-  $('#cut').onclick=()=>{cut=!cut;if(inside) overview();else refresh()}
+  $('#reset').onclick=()=>{ink($('#reset'));floor=0;cut=flat=false;overview()}
+  $('#top').onclick=()=>{flat=!flat;overview();ink($('#top'))}
+  $('#cut').onclick=()=>{cut=!cut;if(inside) overview();else refresh();ink($('#cut'))}
   function locate(detail){
     floor=detail.level
     visit(detail.room)
@@ -480,7 +718,7 @@ async function startModel(){
     el.onpointerdown=e=>{el.setPointerCapture(e.pointerId);keys.add(el.dataset.key)}
     el.onlostpointercapture=()=>keys.delete(el.dataset.key)
   }
-  let last=performance.now()
+  let last=performance.now(),lastSample=0
   function tick(now){
     const dt=Math.min(1/30,(now-last)/1000)
     last=now
@@ -522,6 +760,11 @@ async function startModel(){
     if(dirty){
       renderer.render(scene,camera)
       positionPins()
+      if(now-lastSample>48){
+        lastSample=now
+        window.captureGlass?.(canvas)
+        window.paintControls?.()
+      }
       dirty=false
     }
     requestAnimationFrame(tick)
