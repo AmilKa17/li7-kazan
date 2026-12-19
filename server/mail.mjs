@@ -70,11 +70,16 @@ async function relaySend({to,subject,text,html}){
     method:'POST',
     headers:{
       'content-type':'application/json',
+      accept:'application/json',
+      'user-agent':'Mozilla/5.0 LI7-Kazan',
       authorization:`Bearer ${secret}`
     },
     body:JSON.stringify({to,subject,text,html})
   })
-  if(!response.ok)throw Error(`relay ${response.status}`)
+  if(!response.ok){
+    const detail=(await response.text()).replace(/\s+/g,' ').slice(0,180)
+    throw Error(`relay ${response.status} ${detail}`)
+  }
 }
 
 async function smtpSend({to,subject,text,html}){
