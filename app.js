@@ -23,6 +23,7 @@ const icons = {
   up: '<path d="m5 14 7-7 7 7"/>',
   arrow: '<path d="M4 12h16m-7-7 7 7-7 7"/>',
   check: '<path d="m4 13 5 5L20 6"/>',
+  calendar: '<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M8 3v4M16 3v4M3 10h18"/>',
   heart: '<path d="M12 21C-8 8 7-2 12 7c5-9 20 1 0 14Z"/>',
   pin: '<path d="M19 10q0 5-7 12-7-7-7-12a7 7 0 0 1 14 0Z"/><circle cx="12" cy="10" r="2.3"/>',
 }
@@ -312,7 +313,135 @@ choices.onkeydown=e=>{
   items[(next+items.length)%items.length]?.focus()
 }
 
+const calendar=$('#calendar')
+const calDays=$('#calendar .cal-days')
+const calMonths=['Январь','Февраль','Март','Апрель','Май','Июнь','Июль','Август','Сентябрь','Октябрь','Ноябрь','Декабрь']
+const calWeek=['Пн','Вт','Ср','Чт','Пт','Сб','Вс']
+let dateSource=null, calMonth='', calendarExit
+$('#calendar .cal-week').innerHTML=calWeek.map(day=>`<span>${day}</span>`).join('')
+$('#cal-prev').innerHTML=icon('back',18)
+$('#cal-next').innerHTML=icon('right',18)
+$('#cal-close').innerHTML=icon('close',18)
+const dayLabel=iso=>iso?iso.split('-').reverse().join('.'):''
+const monthKey=(year,month)=>`${year}-${String(month).padStart(2,'0')}`
+const shiftMonth=(key,step)=>{
+  const [year,month]=key.split('-').map(Number)
+  const date=new Date(Date.UTC(year,month-1+step,1))
+  return monthKey(date.getUTCFullYear(),date.getUTCMonth()+1)
+}
+const daysInMonth=(year,month)=>new Date(Date.UTC(year,month,0)).getUTCDate()
+const mondayIndex=(year,month,day)=>(new Date(Date.UTC(year,month-1,day)).getUTCDay()+6)%7
+function closeCalendar(){
+  if(!calendar.open||calendar.classList.contains('leaving'))return
+  if(reducedMotion.matches)return calendar.close()
+  calendar.classList.add('leaving')
+  clearTimeout(calendarExit)
+  calendarExit=setTimeout(()=>{
+    calendar.close()
+    calendar.classList.remove('leaving')
+  },360)
+}
+$('#cal-close').onclick=()=>closeCalendar()
+calendar.addEventListener('close',()=>{
+  clearTimeout(calendarExit)
+  calendar.classList.remove('leaving')
+  dateSource?.trigger.setAttribute('aria-expanded','false')
+  dateSource=null
+})
+calendar.onclick=event=>{
+  if(event.target!==calendar)return
+  const rect=calendar.getBoundingClientRect()
+  if(event.clientX<rect.left||event.clientX>rect.right||event.clientY<rect.top||event.clientY>rect.bottom)closeCalendar()
+}
+function monthAllowed(key,input){
+  const start=`${key}-01`
+  const end=`${key}-${String(daysInMonth(...key.split('-').map(Number))).padStart(2,'0')}`
+  if(input.min&&end<input.min)return false
+  if(input.max&&start>input.max)return false
+  return true
+}
+function renderCalendar(){
+  if(!dateSource)return
+  const input=dateSource
+  const [year,month]=calMonth.split('-').map(Number)
+  $('#calendar-title').textContent=`${calMonths[month-1]} ${year}`
+  $('#cal-prev').disabled=!monthAllowed(shiftMonth(calMonth,-1),input)
+  $('#cal-next').disabled=!monthAllowed(shiftMonth(calMonth,1),input)
+  const cells=[]
+  for(let i=0;i<mondayIndex(year,month,1);i++)cells.push('<span></span>')
+  for(let day=1;day<=daysInMonth(year,month);day++){
+    const iso=`${calMonth}-${String(day).padStart(2,'0')}`
+    const blocked=(input.min&&iso<input.min)||(input.max&&iso>input.max)
+    const selected=input.value===iso
+    cells.push(`<button type="button" data-day="${iso}" ${blocked?'disabled':''} ${selected?'aria-pressed="true"':''} class="${iso===today?'is-today':''}">${day}</button>`)
+  }
+  calDays.innerHTML=cells.join('')
+}
+function openCalendar(input){
+  if(input.disabled||calendar.open)return
+  dateSource=input
+  input.trigger.setAttribute('aria-expanded','true')
+  calMonth=(input.value||input.min||today||new Date().toISOString().slice(0,10)).slice(0,7)
+  if(!monthAllowed(calMonth,input))calMonth=(input.min||today).slice(0,7)
+  renderCalendar()
+  calendar.showModal()
+  const active=calDays.querySelector('[aria-pressed=true],button:not([disabled])')
+  active?.focus({preventScroll:true})
+}
+$('#cal-prev').onclick=()=>{
+  calMonth=shiftMonth(calMonth,-1)
+  renderCalendar()
+}
+$('#cal-next').onclick=()=>{
+  calMonth=shiftMonth(calMonth,1)
+  renderCalendar()
+}
+calDays.onclick=event=>{
+  const button=event.target.closest('button[data-day]')
+  if(!button||button.disabled||!dateSource)return
+  dateSource.value=button.dataset.day
+  dateSource.dispatchEvent(new Event('input',{bubbles:true}))
+  dateSource.dispatchEvent(new Event('change',{bubbles:true}))
+  updateDates(dateSource.form||dateSource.parentElement)
+  closeCalendar()
+}
+function updateDates(root){
+  for(const input of root.querySelectorAll('input[type=date]')){
+    if(!input.trigger){
+      const trigger=document.createElement('button')
+      trigger.type='button'
+      trigger.className='choice-trigger date-trigger'
+      trigger.setAttribute('aria-haspopup','dialog')
+      trigger.setAttribute('aria-controls','calendar')
+      trigger.setAttribute('aria-expanded','false')
+      input.caption=input.closest('label')?.firstChild.textContent.trim()||'Дата'
+      input.trigger=trigger
+      input.classList.add('date-value')
+      input.hidden=true
+      input.setAttribute('aria-hidden','true')
+      input.tabIndex=-1
+      input.before(trigger)
+      trigger.onclick=()=>openCalendar(input)
+      input.closest('label')?.addEventListener('click',event=>{
+        if(event.target.closest('.date-trigger'))return
+        event.preventDefault()
+        openCalendar(input)
+      })
+      input.oninvalid=e=>{
+        e.preventDefault()
+        input.trigger.focus({preventScroll:true})
+        if(!calendar.open&&input.form?.querySelector('input:invalid,select:invalid,textarea:invalid')===input)openCalendar(input)
+      }
+    }
+    const label=dayLabel(input.value)||'Выберите дату'
+    input.trigger.disabled=input.disabled
+    input.trigger.setAttribute('aria-label',`${input.caption}: ${label}`)
+    input.trigger.innerHTML=`<span>${text(label)}</span>${icon('calendar',18)}`
+  }
+}
+
 function sheet(title, html) {
+  if(calendar.open)calendar.close()
   clearTimeout(exitTimer)
   $('#form-error').textContent=''
   modal.classList.remove('wide')
@@ -320,6 +449,7 @@ function sheet(title, html) {
   modal.style.removeProperty('transform')
   content.innerHTML = `<h2 id="sheet-title">${text(title)}</h2>${html}`
   updateChoices(content)
+  updateDates(content)
   bindFolds(content)
   if (!modal.open) modal.showModal()
   content.scrollTop = 0
@@ -364,6 +494,7 @@ function bindFolds(root=document){
   }
 }
 function closeSheet() {
+  if(calendar.open)calendar.close()
   modal.classList.add('leaving')
   modal.style.removeProperty('transform')
   exitTimer = setTimeout(() => {
@@ -422,6 +553,7 @@ function create(cat,room=0,mark=null) {
   $('#create [name=cat]').required = true
   $('#create [name=room]').disabled = building===3
   updateChoices(content)
+  updateDates(content)
 }
 
 document.addEventListener('click', event => {
@@ -507,6 +639,7 @@ document.addEventListener('input', ({target}) => {
     target.form.elements.place.value=rooms[id-1][0]
   }
   if(target.tagName==='SELECT'&&target.form)updateChoices(target.form)
+  if(target.type==='date')updateDates(target.form||target.parentElement)
 })
 
 // Only the handle captures swipes so the form and photo comparison can scroll normally.

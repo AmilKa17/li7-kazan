@@ -97,6 +97,16 @@
     </div>
     <div class="options"></div>
   </dialog>
+  <dialog id="calendar" aria-labelledby="calendar-title">
+    <div class="cal-head">
+      <button type="button" id="cal-prev" aria-label="Предыдущий месяц"></button>
+      <h2 id="calendar-title"></h2>
+      <button type="button" id="cal-next" aria-label="Следующий месяц"></button>
+      <button type="button" id="cal-close" aria-label="Закрыть календарь"></button>
+    </div>
+    <div class="cal-week" aria-hidden="true"></div>
+    <div class="cal-days" role="grid" aria-labelledby="calendar-title"></div>
+  </dialog>
   <div id="notice" role="status"></div>
 </body>
 </html>

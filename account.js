@@ -24,6 +24,7 @@ function showError(e){
 function signOut(){
   requestId++
   if(choices.open)choices.close()
+  if($('#calendar')?.open)$('#calendar').close()
   if(modal.open)modal.close()
   content.replaceChildren()
   user=null
