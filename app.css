@@ -14,13 +14,13 @@
   --edge:#eceef1; --lift:0 2px 5px #22334816,0 5px 22px #22334814;
   --side:clamp(390px,32vw,480px); --pad:24px;
   --top:env(safe-area-inset-top,0px); --bottom:env(safe-area-inset-bottom,0px);
-  --ease:cubic-bezier(.18,.82,.23,1);
+  --ease:cubic-bezier(.22,1,.36,1);
 }
 * { box-sizing:border-box; -webkit-tap-highlight-color:transparent }
 body { margin:0; overflow:hidden }
 button,input,textarea,select { font:inherit; background:none; border:0; padding:0; color:inherit; min-width:0 }
-button { display:flex; align-items:center; justify-content:center; gap:7px; font-weight:700; cursor:pointer; letter-spacing:-.015em; touch-action:manipulation; transition:transform .16s,background-color .2s }
-button:active { transform:scale(.96) }
+button { display:flex; align-items:center; justify-content:center; gap:7px; font-weight:700; cursor:pointer; letter-spacing:-.015em; touch-action:manipulation; transition:transform .2s var(--ease),background-color .22s }
+button:active { transform:scale(.978); transition-duration:.1s,.12s }
 button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible,.select:focus-within { outline:3px solid #4476ed; outline-offset:1px }
 svg,img { display:block; flex-shrink:0 }
 img { object-fit:cover }
@@ -73,11 +73,11 @@ footer { padding:14px var(--pad) calc(18px + var(--bottom)); border-top:1px soli
 .primary { display:flex; background:var(--action); color:white; border-radius:18px; font-size:16px; width:100%; min-height:54px; padding:12px; font-weight:800; gap:10px }
 
 /* Ticket details, assignment and photo comparison. */
-dialog { margin:auto; padding:0; background:#fff; color:inherit; border:0; width:min(94%,515px); max-width:100%; max-height:94dvh; border-radius:28px; overflow:hidden; transition:transform .27s var(--ease) }
-dialog[open] { animation:enter .32s var(--ease) }
-dialog::backdrop { background:#15203962; animation:shade .3s }
-dialog.leaving { animation:none; opacity:0; transform:translateY(28px); transition:transform .2s,opacity .2s }
-dialog.leaving::backdrop { animation:shade .2s reverse forwards }
+dialog { margin:auto; padding:0; background:#fff; color:inherit; border:0; width:min(94%,515px); max-width:100%; max-height:94dvh; border-radius:28px; overflow:hidden; transition:transform .36s var(--ease) }
+dialog[open] { animation:enter .42s var(--ease) }
+dialog::backdrop { background:#15203962; animation:shade .42s var(--ease) }
+dialog.leaving { animation:none; opacity:0; transform:translateY(28px); transition:transform .36s var(--ease),opacity .36s var(--ease) }
+dialog.leaving::backdrop { animation:shade .36s var(--ease) reverse forwards }
 dialog.dragging { animation:none; transition:none }
 @keyframes enter { from { transform:translateY(45px); opacity:0 } }
 @keyframes shade { from {opacity:0} to {opacity:1} }
@@ -114,7 +114,7 @@ form textarea { min-height:78px; resize:vertical }
 form small { display:block; margin:10px 0 14px }
 form button:not(.primary) { width:100%; min-height:44px; color:#b13520; font-size:14px }
 form input::file-selector-button { border:0; margin-right:9px; border-radius:12px; padding:8px 12px; background:white; font-weight:650; cursor:pointer }
-#notice { pointer-events:none; position:fixed; z-index:5; top:calc(20px + var(--top)); left:50%; translate:-50% -120px; background:var(--ink); color:white; padding:13px 18px; border-radius:22px; font-size:14px; width:max-content; max-width:92vw; transition:translate .35s var(--ease) }
+#notice { pointer-events:none; position:fixed; z-index:5; top:calc(20px + var(--top)); left:50%; translate:-50% -120px; background:var(--ink); color:white; padding:13px 18px; border-radius:22px; font-size:14px; width:max-content; max-width:92vw; transition:translate .48s var(--ease) }
 #notice.show { translate:-50% 0 }
 @media (hover:hover) {
   .row:hover b,.place:hover { color:#bc460d }

@@ -3,21 +3,38 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#fafafd">
+  <meta name="theme-color" content="#ffffff">
   <title>Наш лицей · ЛИ7 Казань</title>
   <link rel="stylesheet" href="app.css">
   <link rel="stylesheet" href="glass.css">
+  <link rel="stylesheet" href="account.css">
   <script defer src="views.js"></script>
   <script defer src="app.js"></script>
-  <script defer src="assets/engine.js"></script>
+  <script defer src="account.js"></script>
   <script defer src="model.js"></script>
 </head>
-<body>
+<body class="guest">
+  <aside id="walk" aria-label="Виды лицея">
+    <img src="assets/render-6.jpg" fetchpriority="high" alt="">
+    <div class="walk-caption">
+      <button type="button" id="walk-gallery" aria-label="Открыть галерею лицея">
+        <span aria-live="polite"><small>Галерея ЛИ7</small><b>Холл 2-го этажа</b></span>
+      </button>
+      <button class="glass" data-move="-1" aria-label="Предыдущее помещение"></button>
+      <button class="glass" data-move="1" aria-label="Следующее помещение"></button>
+    </div>
+  </aside>
   <section id="scene" aria-label="Модель лицея">
-    <div id="loading" role="status">Загружаем модель лицея...</div>
+    <div id="loading" role="status">Загружаем карту лицея...</div>
+    <div id="markers"></div>
   </section>
   <header>
     <button class="brand" data-page="home">
+      <svg class="monogram" width="42" height="46" viewBox="0 0 42 46" fill="none" aria-hidden="true">
+        <path fill="currentColor" d="M21 45C17 45 1 29 1 20a20 20 0 1 1 40 0c0 9-16 25-20 25Z"/>
+        <path d="M12 13h18L18 31" stroke="white" stroke-width="5" stroke-linejoin="round"/>
+        <path d="M12 19h8" stroke="#9ee8ff" stroke-width="3"/>
+      </svg>
       <span>Наш лицей<small>Лицей-интернат №7 · Казань</small></span>
     </button>
     <button class="glass" id="search" aria-label="Поиск" data-page="search"></button>
@@ -38,7 +55,9 @@
       <button id="reset" aria-label="Общий вид" title="Общий вид"><svg viewBox="0 0 24 24"><path d="M4 10a8 8 0 1 1 1 7M4 4v6h6"/></svg></button>
       <button id="photos" aria-label="Галерея" title="Галерея"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="8" cy="9" r="1.5"/><path d="m3 17 5-4 3 2 4-5 6 6"/></svg></button>
       <button id="help" aria-label="О модели" title="О модели">i</button>
+      <button id="mark" aria-label="Отметить поломку" title="Отметить поломку" aria-pressed="false"></button>
     </div>
+    <p id="mark-hint" hidden>Коснитесь места поломки на карте лицея</p>
     <div class="tour glass">
       <select id="view" aria-label="Ракурс"><option value="0">Общий вид</option></select>
       <div id="fly" hidden>
@@ -58,12 +77,20 @@
       <button data-page="mine"><svg viewBox="0 0 24 24"><path d="M5 21V5q0-2 2-2h10q2 0 2 2v16l-7-5z"/></svg><span>Мои</span></button>
       <button id="avatar" data-page="profile"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-8 16-8 16 0"/></svg>Профиль</button>
     </nav>
-    <button id="add" data-new="" aria-label="Новая заявка"></button>
+    <button id="add" data-new="" aria-label="Сообщить о поломке"></button>
   </footer>
   <dialog aria-labelledby="sheet-title">
     <div class="grip"><i></i></div>
     <button class="close" aria-label="Закрыть" data-action="close"></button>
+    <div id="form-error" role="alert"></div>
     <div id="content"></div>
+  </dialog>
+  <dialog id="choices" aria-labelledby="choices-title">
+    <div class="choices-head">
+      <h2 id="choices-title"></h2>
+      <button type="button" aria-label="Закрыть список"></button>
+    </div>
+    <div class="options"></div>
   </dialog>
   <div id="notice" role="status"></div>
 </body>

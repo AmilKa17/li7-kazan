@@ -1,5 +1,16 @@
 const $ = selector => document.querySelector(selector)
 const icons = {
+  down: '<path d="m6 9 6 6 6-6"/>',
+  album: '<rect x="3" y="4" width="18" height="16" rx="4"/><circle cx="9" cy="10" r="2"/><path d="m4 17 4-3 3 2 5-6 5 6"/>',
+  light: '<path d="M9 17c0-4-4-4-4-9a7 7 0 0 1 14 0c0 5-4 5-4 9ZM10 21h4M12 17v-5l-2-2m2 2 2-2"/>',
+  wifi: '<path d="M2 8q10-9 20 0M5.5 12q6.5-6 13 0M9 16q3-3 6 0"/><circle cx="12" cy="20" r=".7"/>',
+  leak: '<path d="M12 2Q5 10 5 14a7 7 0 0 0 14 0Q19 10 12 2ZM9 14q0 3 3 3"/>',
+  desk: '<rect x="2" y="6" width="20" height="4" rx="1.5"/><path d="M5 10v10m14-10v10M5 14h14"/>',
+  clean: '<path d="m10 5 2 6 6 2-6 2-2 6-2-6-6-2 6-2ZM18 2v6m-3-3h6"/>',
+  locker: '<circle cx="12" cy="12" r="9"/><path d="M8 12h.1m3.9 0h.1m3.9 0h.1"/>',
+  eye: '<path d="M2 12Q12-4 22 12Q12 28 2 12Z"/><circle cx="12" cy="12" r="3"/>',
+  chart: '<path d="M4 4v16h16M9 15v-4m5 4V6m5 9V9"/>',
+  user: '<circle cx="12" cy="7" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
   bell: '<path d="M4 18h16c-2-2-2-4-2-8a6 6 0 0 0-12 0c0 4 0 6-2 8ZM10 21q2 2 4 0M12 2v2"/>',
   back: '<path d="M20 12H4m7 7-7-7 7-7"/>',
   search: '<circle cx="10.5" cy="10.5" r="7.6"/><path d="m16 16 5 5"/>',
@@ -19,27 +30,14 @@ const icon = (name, size = 24) => `<svg aria-hidden="true" width="${size}" heigh
 const text = value => String(value).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
 const categories = {light:'Освещение', wifi:'Интернет', leak:'Сантехника', desk:'Мебель', clean:'Уборка', locker:'Другое'}
 const roles = ['Ученик', 'Сотрудник', 'Администрация', 'Исполнитель']
-const names = ['Амиль','Мария','Анна','Ильдар']
 const states = ['Новая','В работе','Решена','Отклонена']
 const buildings = ['Интернат','Корпус А','Корпус Б','Территория']
-const workers = ['Ильдар · электрик','Азат · мастер','Роман · сеть','Дина · уборка']
-const picture = key => `assets/ticket-${key}.jpg`
-const tickets = [
-  {id:47, cat:'light', title:'Не горит светильник', building:0, floor:2, place:'У кабинета 24', state:0, votes:7, description:'Лампа мигает и гаснет. Вечером в коридоре темно.'},
-  {id:46, cat:'desk', title:'Сломана парта', building:1, floor:3, place:'Кабинет 312', state:1, votes:3, owner:0, worker:0, note:'Крепление привезут сегодня после занятий.', deadline:'2026-12-21', description:'Парта у окна шатается.'},
-  {id:45, cat:'wifi', title:'Пропадает Wi-Fi', building:2, floor:1, place:'Холл', state:0, votes:11, description:'На переменах часто теряется связь.'},
-  {id:44, cat:'leak', title:'Протечка на потолке', building:0, floor:2, place:'Общая комната', state:0, votes:2, owner:1, description:'В углу у окна появилось мокрое пятно.'},
-  {id:43, cat:'locker', title:'Дверца шкафчика', building:1, floor:1, place:'Раздевалка', state:3, votes:1, note:'Мастер уже получил такую заявку.'},
-  {id:42, cat:'clean', title:'Разлита вода', building:2, floor:1, place:'Столовая', state:1, votes:4, worker:3, note:'Сотрудник уже идет.'},
-  {id:41, cat:'light', title:'Свет в коридоре', building:1, floor:2, place:'Коридор', state:2, votes:9, owner:0, worker:0, note:'Заменили лампы и проверили свет.', after:picture('after')},
-  {id:40, cat:'locker', image:picture('window'), title:'Треснуло стекло', building:1, floor:3, place:'Кабинет 305', state:0, votes:5},
-]
-const updates = [{id:46, role:0, message:'Мастер принял заявку в работу.'}]
-const supports = new Set()
+let user=null, tickets=[], workers=[], updates=[], today=''
+let activeRoom=0
 const modal = $('dialog')
 const content = $('#content')
 const page = $('#page')
-let role = 0, worker = 0, current = 'home', selectedBuilding = -1, floor = 0
+let role = -1, current = 'home', selectedBuilding = -1, floor = 0
 let levelFilter = 0
 let search = '', category = '', statusFilter = 'active'
 let noticeTimer, exitTimer
@@ -47,12 +45,17 @@ const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)')
 const find = id => tickets.find(t => t.id === Number(id))
 const locationName = t => [buildings[t.building], t.floor && `${t.floor} этаж`, t.place].filter(Boolean).join(' · ')
 const statusText = t => `<span class="state s${t.state}">${states[t.state]}</span>`
-const photo = t => t.image || picture(t.cat)
-const mine = t => role === 2 || (role === 3 ? t.worker === worker : t.owner === role || supports.has(`${role}/${t.id}`))
-const forMe = u => u.role === role && (role !== 3 || u.worker === worker)
-const myList = () => tickets.filter(mine).sort((a,b) => role === 2 ? a.state - b.state || b.votes - a.votes : 0)
-const sectionName = () => ['Мои заявки','Мои заявки','Очередь','Мои работы'][role]
-const option = (value, label, selected) => `<option value="${value}" ${String(value) === String(selected) ? 'selected' : ''}>${label}</option>`
+const photo = t => t.image
+const mine = t => role>=2 || t.own || t.supported
+const myList = () => tickets.filter(mine).sort((a,b) => role === 2 ?
+  Number(Boolean(b.review?.problem))-Number(Boolean(a.review?.problem)) ||
+  a.state-b.state || Number(!!a.worker)-Number(!!b.worker) || b.votes-a.votes : 0)
+const sectionName = () => ['Мои обращения','Мои обращения','Очередь интерната','Мои работы'][role]
+const listTitle = () => current==='mine' ? sectionName() : current==='search' ? 'Поиск по интернату' : role===3 ? 'Работы по лицею' : role===2 ? 'Заявки интерната' : 'Поломки в лицее'
+const emptyList = () => role===3 ? 'Вам пока не назначены работы в лицее'
+  : role===2 ? 'В очереди интерната пока нет открытых заявок'
+  : 'Пока нет открытых поломок. Можно отметить место на карте.'
+const option = (value, label, selected) => `<option value="${value}" ${String(value) === String(selected) ? 'selected' : ''}>${text(label)}</option>`
 const options = (list, selected) => list.map((label,i) => option(i,label,selected)).join('')
 const catOptions = selected => Object.entries(categories).map(([key,label]) => option(key,label,selected)).join('')
 function toast(message) {
@@ -68,10 +71,12 @@ function renderChrome() {
   $('main').inert = tab === 'model'
   $('#search').innerHTML = icon('search',21)
   $('#bell').innerHTML = icon('bell',21)
-  $('#bell').classList.toggle('unread', updates.some(u => forMe(u) && !u.read))
+  $('#bell').classList.toggle('unread', updates.some(u => !u.read))
   $('#add').hidden = role > 1
-  $('#add').innerHTML = icon('plus',30)
+  $('#add').innerHTML = icon('plus',27)+'<span>Сообщить о поломке</span>'
   $('#add').dataset.new = category
+  $('#mark').hidden = !user || role > 1
+  $('#mark').innerHTML = icon('pin',20)
   $('nav span').textContent = ['Мои','Мои','Очередь','Работы'][role]
   document.querySelectorAll('nav button').forEach((el,i)=>{
     if(el.dataset.page === tab){
@@ -83,11 +88,12 @@ function renderChrome() {
 
 function row(t) {
   return `<button class="row" data-detail="${t.id}">
-    <img src="${photo(t)}" alt=""><span><b>${text(t.title)}</b><small>${text(locationName(t))}</small>
-    <span class="meta">${statusText(t)}<span class="votes"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="9" cy="7" r="4"/><path d="M2 21c0-10 14-10 14 0M16 3q7 4 0 8M17 14q5 1 5 7"/></svg> ${t.votes}</span></span></span>${icon('right',17)}</button>`
+    <img loading="lazy" src="${photo(t)}" alt=""><span><b>${text(t.title)}</b><small>${text(locationName(t))}</small>
+    ${role===3&&t.deadline?`<small class="${t.state<2&&t.deadline<today?'late':''}">До ${humanDay(t.deadline)}</small>`:''}
+    <span class="meta">${statusText(t)}${t.review?.problem?'<small class="late">Проверить</small>':role===2&&!t.worker&&t.state===0?'<small>Назначить</small>':''}<span class="votes"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="9" cy="7" r="4"/><path d="M2 21c0-10 14-10 14 0M16 3q7 4 0 8M17 14q5 1 5 7"/></svg> ${t.votes}</span></span></span>${icon('right',17)}</button>`
 }
 function rows(list) {
-  return list.length ? list.map(row).join('') : '<p class="empty">Здесь пока нет заявок</p>'
+  return list.length ? list.map(row).join('') : `<p class="empty">${emptyList()}</p>`
 }
 
 const filters = {active:'Активные',all:'Все',0:'Новые',1:'В работе',2:'Решены',3:'Отклонены'}
@@ -97,7 +103,13 @@ function results() {
     (!category || category === t.cat) && (statusFilter === 'all' || (statusFilter === 'active' ? t.state < 2 : Number(statusFilter) === t.state))
     && (selectedBuilding === -1 || t.building === selectedBuilding) && (!levelFilter || levelFilter === t.floor)
     && `№${t.id} ${t.title} ${locationName(t)} ${categories[t.cat]}`.toLowerCase().includes(query))
-  $('#results').innerHTML = rows(visible)
+  const list=$('#results')
+  const markup=visible.length?rows(visible):`<div class="empty">${icon('search',30)}<b>В лицее таких заявок нет</b>
+    <button data-action="clear">Сбросить фильтры</button></div>`
+  if(list.source!==markup){
+    list.innerHTML=markup
+    list.source=markup
+  }
   $('#total').textContent = visible.length
 }
 
@@ -115,22 +127,28 @@ function render() {
   if(current==='model') return
   if(current==='profile') { profile(); return }
   const scroll = $('#results')?.scrollTop || 0
-  const title = current==='mine' ? sectionName() : current==='search' ? 'Поиск' : 'Заявки'
+  const title = listTitle()
   const extra = [category,selectedBuilding!==-1,levelFilter].filter(Boolean).length
+  const quick=['active','1','2','all']
+  if(!quick.includes(statusFilter))quick.splice(1,0,statusFilter)
   page.innerHTML = `<div class="panel-top">
     <div class="heading">
       <h1>${title} <span id="total"></span></h1>
-      <button class="filter" data-action="filters">${filters[statusFilter]}${extra?' +'+extra:''} ${icon('filter',17)}</button>
+      <button class="filter" data-action="filters">${icon('filter',18)} Фильтры${extra?' · '+extra:''}</button>
     </div>
-    ${current === 'search' ? `<label class="search">${icon('search',20)}<input id="query" type="search" value="${text(search)}" placeholder="Кабинет, проблема или номер" aria-label="Поиск заявок"></label>` : ''}
-    ${current==='mine' && role===2 ? '<p>Новые заявки по числу голосов</p>' : ''}
+    ${current === 'search' ? `<label class="search">${icon('search',20)}<input id="query" type="search" value="${text(search)}" placeholder="Холл, столовая, класс или номер" aria-label="Поиск по заявкам лицея"></label>` : ''}
+    <div class="chips" role="group" aria-label="Статус заявки">${quick.map(key=>`<button data-status="${key}" aria-pressed="${statusFilter===key}">${filters[key]}</button>`).join('')}</div>
+    ${current==='mine' && role===2 ? '<p>Сначала повторные обращения учеников и заявки без исполнителя</p>' : ''}
     </div><section id="results" aria-label="Список заявок"></section>`
   results()
   $('#results').scrollTop = scroll
 }
 
 function go(key) {
+  if (!user) return
   if (modal.open) closeSheet()
+  const order=['model','home','mine','profile']
+  const direction=Math.sign(order.indexOf(key)-order.indexOf(current))
   current = key
   search = category = ''
   statusFilter = key==='home' ? 'active' : 'all'
@@ -140,16 +158,113 @@ function go(key) {
   if ($('#results')) $('#results').scrollTop = 0
   if (key === 'search') $('#query').focus()
   if (!reducedMotion.matches && key !== 'model') page.animate([
-    {opacity:.35,transform:'translateY(14px) scale(.98)'},{opacity:1,transform:'none'}
-  ],{duration:330,easing:'cubic-bezier(.16,.84,.22,1)'})
+    {opacity:.78,transform:`translateX(${direction*12}px)`},{opacity:1,transform:'none'}
+  ],{duration:360,easing:'cubic-bezier(.22,1,.36,1)'})
   if (key==='model') window.dispatchEvent(new Event('model-open'))
+}
+
+// Keep the original form controls for FormData and validation, but use one
+// shared dialog so the menu can sit above both the map and a scrolled sheet.
+const choices=$('#choices')
+const optionList=$('#choices .options')
+let choiceSource=null
+$('#choices button').innerHTML=icon('close',18)
+let choiceExit
+function closeChoices(){
+  if(!choices.open||choices.classList.contains('leaving'))return
+  if(reducedMotion.matches)return choices.close()
+  choices.classList.add('leaving')
+  clearTimeout(choiceExit)
+  choiceExit=setTimeout(()=>{
+    choices.close()
+    choices.classList.remove('leaving')
+  },360)
+}
+$('#choices button').onclick=()=>closeChoices()
+choices.addEventListener('close',()=>{
+  clearTimeout(choiceExit)
+  choices.classList.remove('leaving')
+  choiceSource?.trigger.setAttribute('aria-expanded','false')
+  choiceSource=null
+})
+choices.onclick=event=>{
+  if(event.target!==choices)return
+  const rect=choices.getBoundingClientRect()
+  if(event.clientX<rect.left||event.clientX>rect.right||event.clientY<rect.top||event.clientY>rect.bottom)closeChoices()
+}
+function optionIcon(select,value){
+  return ['category','cat'].includes(select.name)&&Object.hasOwn(categories,value)?
+    `<i class="category-mark ${value}">${icon(value,20)}</i>`:''
+}
+function updateChoices(root){
+  for(const select of root.querySelectorAll('select')){
+    if(!select.trigger){
+      const trigger=document.createElement('button')
+      trigger.type='button'
+      trigger.className='choice-trigger'
+      trigger.setAttribute('aria-haspopup','dialog')
+      trigger.setAttribute('aria-controls','choices')
+      trigger.setAttribute('aria-expanded','false')
+      select.caption=select.getAttribute('aria-label')||select.closest('label')?.firstChild.textContent.trim()||'Выберите значение'
+      select.trigger=trigger
+      select.hidden=true
+      select.before(trigger)
+      trigger.onclick=()=>openChoices(select)
+      select.oninvalid=e=>{
+        e.preventDefault()
+        if(!choices.open&&select.form?.querySelector('input:invalid,select:invalid,textarea:invalid')===select)openChoices(select)
+      }
+    }
+    const label=select.selectedOptions[0]?.textContent||select.caption
+    const trigger=select.trigger
+    trigger.disabled=select.disabled
+    trigger.setAttribute('aria-label',`${select.caption}: ${label}`)
+    trigger.innerHTML=`${optionIcon(select,select.value)}<span>${text(label)}</span>${icon('down',17)}`
+  }
+}
+function openChoices(select){
+  if(select.disabled||choices.open)return
+  choiceSource=select
+  select.trigger.setAttribute('aria-expanded','true')
+  $('#choices-title').textContent=select.caption
+  optionList.replaceChildren()
+  for(const item of select.options){
+    if(item.disabled)continue
+    const button=document.createElement('button')
+    button.type='button'
+    button.setAttribute('aria-pressed',item.selected)
+    button.innerHTML=`${optionIcon(select,item.value)}<span>${text(item.textContent)}</span>${icon('check',18)}`
+    button.onclick=()=>{
+      closeChoices()
+      select.value=item.value
+      select.dispatchEvent(new Event('input',{bubbles:true}))
+      select.dispatchEvent(new Event('change',{bubbles:true}))
+      updateChoices(select.form||select.parentElement)
+    }
+    optionList.append(button)
+  }
+  choices.showModal()
+  const active=optionList.querySelector('[aria-pressed=true]')||optionList.firstElementChild
+  active?.focus({preventScroll:true})
+  if(active)optionList.scrollTop=active.offsetTop-(optionList.clientHeight-active.offsetHeight)/2
+}
+choices.onkeydown=e=>{
+  const items=[...optionList.children]
+  const index=items.indexOf(e.target)
+  const next={ArrowDown:index+1,ArrowUp:index-1,Home:0,End:items.length-1}[e.key]
+  if(next===undefined)return
+  e.preventDefault()
+  items[(next+items.length)%items.length]?.focus()
 }
 
 function sheet(title, html) {
   clearTimeout(exitTimer)
+  $('#form-error').textContent=''
+  modal.classList.remove('wide')
   modal.classList.remove('leaving')
   modal.style.removeProperty('transform')
   content.innerHTML = `<h2 id="sheet-title">${text(title)}</h2>${html}`
+  updateChoices(content)
   if (!modal.open) modal.showModal()
   content.scrollTop = 0
 }
@@ -160,26 +275,10 @@ function closeSheet() {
     modal.close()
     content.replaceChildren()
     modal.classList.remove('leaving')
-  }, reducedMotion.matches ? 0 : 210)
+    window.dispatchEvent(new Event('tickets-changed'))
+  }, reducedMotion.matches ? 0 : 360)
 }
 
-function actions(t) {
-  if (role === 2 && t.state < 2) return `<form id="assign" data-id="${t.id}">
-    <label>Исполнитель<select name="worker">${options(workers,t.worker)}</select></label>
-    <div class="pair"><label>Срок<input type="date" name="deadline" value="${t.deadline || ''}" required></label>
-    <label>Приоритет<select name="priority">${options(['Обычный','Высокий','Срочный'], t.priority)}</select></label></div>
-    <label>Комментарий или причина отказа<textarea required name="note" maxlength="180" placeholder="Что нужно сделать?"></textarea></label>
-    <button class="primary">Назначить исполнителя</button><button name="reject" formnovalidate>Отклонить заявку</button></form>`
-  if (role === 3 && t.worker === worker && t.state < 2) return `<form id="resolve" data-id="${t.id}">
-    <label>Комментарий<textarea required name="note" maxlength="180" placeholder="Что сделано?"></textarea></label>
-    ${t.state === 1 ? fileInput('Фото после ремонта') : ''}
-    <button class="primary">${t.state ? 'Отметить решенной' : 'Взять в работу'}</button></form>`
-  if (role < 2 && t.owner !== role && t.state < 2) {
-    const active = supports.has(`${role}/${t.id}`)
-    return `<button class="primary support" data-support="${t.id}" aria-pressed="${active}">${icon(active ? 'check' : 'heart',20)} ${active ? 'Вы поддержали' : 'У меня тоже'} · ${t.votes}</button>`
-  }
-  return ''
-}
 function detail(t) {
   const step = t.state === 2 ? 3 : t.state === 1 ? 2 : t.worker != null ? 1 : 0
   const tracker = t.state === 3 ? '' : `<ol class="tracker">${['Создана','Назначена','В работе','Решена'].map((s,i) =>
@@ -187,157 +286,112 @@ function detail(t) {
   const comparison = t.after ? `<div class="compare"><img src="${t.after}" alt="После ремонта"><img class="before" src="${photo(t)}" alt="До ремонта"><input type="range" aria-label="Сравнить фото до и после" value="50"></div>
   <div class="pair captions"><span>До</span><span>После</span></div>` : `<img class="large" src="${photo(t)}" alt="${text(t.title)}">`
   sheet(`Заявка №${t.id}`, `${comparison}
-    <div class="ticket-heading">${statusText(t)} · ${categories[t.cat]} · ${t.votes} поддержали</div>
+    <div class="ticket-heading">${statusText(t)} · ${categories[t.cat]} · Поддержали: ${t.votes}</div>
     <h2>${text(t.title)}</h2><button class="place" data-locate="${t.id}">${icon('pin',17)} ${text(locationName(t))}</button>
     ${tracker}
     ${t.description ? `<p>${text(t.description)}</p>` : ''}
-    ${t.worker != null ? `<p>${workers[t.worker]}${t.deadline ? ' · до ' + t.deadline.split('-').reverse().join('.') : ''}${t.priority != null ? ' · ' + ['Обычный','Высокий','Срочный'][t.priority] + ' приоритет' : ''}</p>` : ''}
-    ${t.note ? `<blockquote>${text(t.note)}</blockquote>` : ''}
+    ${t.worker != null ? `<p>${text(t.workerName)} · ${text(t.workerJob)}${t.deadline ? ' · до ' + t.deadline.split('-').reverse().join('.') : ''}${t.priority != null ? ' · ' + ['Обычный','Высокий','Срочный'][t.priority] + ' приоритет' : ''}</p>` : ''}
+    <details class="timeline"><summary>История заявки · ${t.history.length}</summary>
+      ${t.history.map(e=>`<div><b>${text(e.action)}</b><small>${humanTime(e.at)}</small><p>${text(e.note)}</p></div>`).join('')}
+    </details>
+    ${t.review?`<blockquote><b>${t.review.score} / 5 · ${t.review.problem?'Проблема осталась':'Ремонт подтвержден'}</b><p>${text(t.review.comment)}</p></blockquote>`:''}
     <div id="actions">${actions(t)}</div>`)
 }
 
 function fileInput(label) {
-  return `<label>${label}<input type="file" accept="image/*" name="photo" required></label>
-    <small>Только фото поломки без лиц и личных данных.</small>`
+  return `<fieldset class="upload"><legend>${label}</legend>
+    <div class="photo-actions">
+      <label>${icon('album',22)}Галерея<input type="file" accept="image/*" name="photo" required aria-label="Выбрать из галереи"></label>
+      <label>${icon('camera',22)}Камера<input type="file" accept="image/*" capture="environment" aria-label="Снять на камеру"></label>
+    </div>
+    <div class="attachment" hidden><img alt="Выбранное фото"><span></span><button type="button" aria-label="Удалить фото">${icon('close',17)}</button></div>
+    <small>До 15 МБ. Снимайте только поломку в лицее, без лиц и личных данных.</small></fieldset>`
 }
 
-function create(cat) {
-  const building = Math.max(0,selectedBuilding)
-  sheet('Новая заявка', `<form id="create">
-    ${fileInput('Снять или выбрать фото')}
+function create(cat,room=0,mark=null) {
+  const building = mark ? 0 : Math.max(0,selectedBuilding)
+  const level = room ? roomFloor(room) : mark ? (mark.y>=3.14?2:1) : levelFilter || floor || 2
+  sheet('Сообщить о поломке', `<form id="create">
+    ${mark?`<p class="marked">${icon('pin',16)} Отмечено на карте интерната: ${text(rooms[room-1][0])}</p>
+    <input type="hidden" name="mx" value="${mark.x}"><input type="hidden" name="my" value="${mark.y}"><input type="hidden" name="mz" value="${mark.z}">`:''}
+    ${fileInput('Сфотографируйте поломку')}
     <label>Категория<select name="cat"><option value="" disabled ${cat ? '' : 'selected'}>Выберите категорию</option>${catOptions(cat)}</select></label>
     <div class="pair"><label>Корпус<select name="building">${options(buildings,building)}</select></label>
-    <label>Этаж<select name="floor" ${building === 3 ? 'disabled' : ''}><option value="0" disabled ${building === 3 ? 'selected' : ''}>На улице</option>${[1,2,3].map(f => option(f,f,building===3 ? 0 : floor || 2)).join('')}</select></label></div>
-    <label>Место<input name="place" required maxlength="55" placeholder="Например, коридор у кабинета 24"></label>
-    <label>Что случилось?<textarea name="title" required maxlength="120" placeholder="Коротко опишите проблему"></textarea></label>
-    <button class="primary">Отправить заявку ${icon('arrow',20)}</button>
-    <small>Прототип: фото и заявки видны только в этой вкладке до перезагрузки.</small></form>`)
+    <label>Этаж<select name="floor" ${building === 3 ? 'disabled' : ''}><option value="0" disabled ${building === 3 ? 'selected' : ''}>На улице</option>${[1,2,3].map(f => option(f,f,building===3 ? 0 : level)).join('')}</select></label></div>
+    <label>Точка на 3D-карте<select name="room"><option value="0">Без привязки</option>${rooms.map(([name],i)=>option(i+1,`${roomFloor(i+1)} этаж · ${name}`,room)).join('')}</select></label>
+    <label>Место<input name="place" value="${room?text(rooms[room-1][0]):''}" required maxlength="55" placeholder="Холл 2-го этажа, столовая или шкафчики"></label>
+    <label>Что случилось?<textarea name="title" required maxlength="120" placeholder="Например, не горит свет у шкафчиков"></textarea></label>
+    <button class="primary">Отправить в лицей ${icon('arrow',20)}</button>
+    <small>При опасности сразу сообщите взрослому в лицее. Не указывайте личные данные.</small></form>`)
   $('#create [name=cat]').required = true
+  $('#create [name=room]').disabled = building===3
+  updateChoices(content)
 }
-
-function profile() {
-  page.innerHTML = `<section class="profiles"><h1>Профиль</h1><p>${names[role]} · ${roles[role]}</p><p>Выберите демо-профиль</p>
-    ${roles.slice(0,3).map((r,i) => `<button class="row" data-role="${i}"><i class="initial">${names[i][0]}</i><span><b>${names[i]}</b><small>${r}</small></span>${icon(i===role?'check':'right',19)}</button>`).join('')}
-    ${workers.map((name,i) => `<button class="row" data-role="3" data-worker="${i}"><i class="initial">${name[0]}</i><span><b>${name}</b><small>Исполнитель</small></span>${icon(role===3 && i===worker?'check':'right',19)}</button>`).join('')}
-    <small>Данные тестовые. Изменения видны до перезагрузки страницы.</small></section>`
-}
-
-function notifications() {
-  const list = updates.filter(forMe)
-  sheet('Уведомления', list.map(u => `<button class="row" data-detail="${u.id}"><span><b>${text(find(u.id).title)}</b><small>${text(u.message)}</small></span>${icon('right',18)}</button>`).join('') || '<p>Новых уведомлений нет</p>')
-  list.forEach(u => { u.read = true })
-  renderChrome()
-}
-
-function support(t) {
-  const key = `${role}/${t.id}`
-  if (supports.has(key)) { supports.delete(key); t.votes-- }
-  else { supports.add(key); t.votes++ }
-  $('#actions').innerHTML = actions(t)
-  $('.ticket-heading').innerHTML = `${statusText(t)} · ${categories[t.cat]} · ${t.votes} поддержали`
-  $('.support').focus({preventScroll:true})
-  if (!reducedMotion.matches) $('.support').animate([{transform:'scale(.95)'},{transform:'scale(1.02)'},{transform:'scale(1)'}],240)
-  render()
-}
-
-function localPhoto(file) {
-  if (!file?.size || !file.type.startsWith('image/') || file.size > 15 * 1024 * 1024) {
-    content.querySelector('input[type=file]').setCustomValidity('Выберите фото до 15 МБ')
-    content.querySelector('input[type=file]').reportValidity()
-    return null
-  }
-  return URL.createObjectURL(file)
-}
-
-document.addEventListener('submit', event => {
-  event.preventDefault()
-  const form = event.target
-  const data = Object.fromEntries(new FormData(form))
-  if(form.id==='filters'){
-    statusFilter=data.status
-    category=data.category
-    selectedBuilding=Number(data.block)
-    levelFilter=selectedBuilding===3 ? 0 : Number(data.level)
-    closeSheet()
-    render()
-    $('#results').scrollTop=0
-    return
-  }
-  for (const field of form.querySelectorAll('textarea, input[type=text], input:not([type])')) {
-    if (!field.value.trim()) {
-      field.setCustomValidity('Заполните поле')
-      field.reportValidity()
-      return
-    }
-  }
-  let message
-  if (form.id === 'create') {
-    const image = localPhoto(data.photo)
-    if (!image) return
-    const id = tickets[0].id + 1
-    tickets.unshift({id, image, owner:role, cat:data.cat, title:data.title.trim(), place:data.place.trim(), building:+data.building, floor:+data.floor || 0, votes:0, state:0})
-    updates.unshift({role:2,id,message:'Поступила новая заявка.'})
-    message = `Заявка №${id} создана`
-    go('mine')
-  } else {
-    const t = find(form.dataset.id)
-    if (form.id === 'assign') {
-      if (event.submitter?.name === 'reject') {
-        t.state = 3
-        message = 'Заявка отклонена'
-      } else {
-        t.worker = Number(data.worker)
-        t.deadline = data.deadline
-        t.priority = Number(data.priority)
-        message = 'Исполнитель назначен'
-        updates.unshift({id:t.id,role:3,worker:t.worker,message:'Вам назначена работа.'})
-      }
-    } else if (t.state === 0) {
-      t.state = 1
-      message = 'Заявка в работе'
-    } else {
-      const image = localPhoto(data.photo)
-      if (!image) return
-      t.after = image
-      t.state = 2
-      message = 'Заявка решена'
-    }
-    t.note = data.note.trim()
-    for (const recipient of [0,1,2]) {
-      if (recipient !== role && (recipient === 2 || t.owner === recipient || supports.has(`${recipient}/${t.id}`))) {
-        updates.unshift({id:t.id, role:recipient, message:`${message}. ${t.note}`})
-      }
-    }
-    closeSheet()
-    render()
-  }
-  setTimeout(() => toast(message),220)
-})
 
 document.addEventListener('click', event => {
   const button = event.target.closest('button')
   if (!button) return
   const d = button.dataset
-  if (d.action) ({close:closeSheet, filters:filterSheet, notifications, clear:()=>go(current)})[d.action]()
-  if (d.page) go(d.page)
-  if (d.role != null) {
-    role = +d.role
-    if (role === 3) {
-      worker = +d.worker
-      names[3] = workers[worker].split(' · ')[0]
-    }
-    go(role < 2 ? 'home' : 'mine')
+  if (d.action==='close') return closeSheet()
+  if (!user) return
+  if(d.status){
+    statusFilter=d.status
+    for(const tab of page.querySelectorAll('[data-status]'))tab.setAttribute('aria-pressed',tab===button)
+    results()
+    $('#results').scrollTop=0
   }
-  if ('new' in d) create(d.new)
-  if (d.detail) detail(find(d.detail))
-  if (d.support) support(find(d.support))
+  if (d.action) ({filters:filterSheet, notifications, clear:()=>go(current)})[d.action]?.()
+  if (d.page) go(d.page)
+  if ('new' in d) create(d.new,current==='model'||(wide.matches&&selectedBuilding===-1&&!levelFilter)?activeRoom:0)
+  if (d.detail && find(d.detail)) detail(find(d.detail))
   if (d.locate) {
     const t = find(d.locate)
     go('model')
-    const where = /Столовая/i.test(t.place) ? 5 : /Холл/i.test(t.place) && t.floor===2 ? 6 : 0
+    const where = t.room
     window.dispatchEvent(new CustomEvent('locate',{detail:{level:t.floor<=2?t.floor:0,room:where}}))
-    toast(where ? 'Ориентировочный ракурс' : t.floor && t.floor<=2 ? 'Показан этаж, место не размечено' : 'Этого места пока нет в модели')
+    toast(where ? `Показано помещение: ${rooms[where-1][0]}` : t.floor && t.floor<=2 ? 'Показан этаж, точка на карте не отмечена' : 'Этого места нет в модели интерната')
   }
+})
+document.addEventListener('change',({target})=>{
+  if(target.type!=='file'||!target.closest('.upload')||!target.files.length)return
+  const field=target.closest('.upload')
+  const inputs=[...field.querySelectorAll('input')]
+  const attachment=field.querySelector('.attachment')
+  const image=attachment.querySelector('img')
+  const file=target.files[0]
+  function reset(selected){
+    for(const input of inputs){
+      if(input!==selected)input.value=''
+      input.removeAttribute('name')
+      input.required=false
+      input.setCustomValidity('')
+    }
+    const active=selected||inputs[0]
+    active.name='photo'
+    active.required=true
+    attachment.hidden=!selected
+    image.removeAttribute('src')
+    image.hidden=true
+  }
+  reset(target)
+  attachment.querySelector('button').onclick=()=>reset(null)
+  const caption=attachment.querySelector('span')
+  if(file.size>15*1024*1024){
+    caption.textContent='Фото больше 15 МБ. Выберите другое.'
+    target.setCustomValidity(caption.textContent)
+    return
+  }
+  caption.textContent=file.name
+  const url=URL.createObjectURL(file)
+  const preview=new Image()
+  preview.onload=preview.onerror=()=>{
+    if(target.files[0]===file&&preview.naturalWidth){
+      preview.alt=image.alt
+      image.replaceWith(preview)
+    }
+    URL.revokeObjectURL(url)
+  }
+  preview.src=url
 })
 document.addEventListener('input', ({target}) => {
   if (target.setCustomValidity) target.setCustomValidity('')
@@ -347,7 +401,16 @@ document.addEventListener('input', ({target}) => {
     const level = target.form.elements.floor
     level.disabled = target.value === '3'
     level.value = level.disabled ? 0 : 1
+    target.form.elements.room.value='0'
+    target.form.elements.room.disabled=level.disabled
   }
+  if(target.name==='floor') target.form.elements.room.value='0'
+  if(target.name==='room' && Number(target.value)){
+    const id=+target.value
+    target.form.elements.floor.value=roomFloor(id)
+    target.form.elements.place.value=rooms[id-1][0]
+  }
+  if(target.tagName==='SELECT'&&target.form)updateChoices(target.form)
 })
 
 // Only the handle captures swipes so the form and photo comparison can scroll normally.
@@ -380,14 +443,59 @@ modal.onclick = event => {
 $('.close').innerHTML = icon('close',19)
 for(const bar of document.querySelectorAll('.switch')){
   const lens=bar.querySelector('i')
+  const buttons=[...bar.querySelectorAll('button')]
+  let gesture=null,blockClick=false
+  function track(x){
+    const {start,width}=gesture
+    const slot=Math.max(0,Math.min(buttons.length-1,(x-start)/width-.5))
+    const nearest=Math.round(slot)
+    bar.style.setProperty('--drag-slot',slot)
+    lens.style.setProperty('--shine',`${Math.max(8,Math.min(92,100*((x-start)/width-slot)))}%`)
+    if(gesture.index!==nearest){
+      buttons.forEach((button,i)=>button.classList.toggle('preview',i===nearest))
+      gesture.index=nearest
+    }
+  }
+  function finish(event,commit){
+    if(!gesture||gesture.id!==event.pointerId)return
+    const {index,moved}=gesture
+    gesture=null
+    if(moved&&commit)bar.style.setProperty('--slot',index)
+    bar.classList.remove('tracking')
+    requestAnimationFrame(()=>bar.style.removeProperty('--drag-slot'))
+    lens.style.removeProperty('--shine')
+    buttons.forEach(button=>button.classList.remove('preview'))
+    if(moved&&commit){
+      blockClick=true
+      const target=buttons[index]
+      if(!target.matches('[aria-current=page],[aria-pressed=true]'))target.click()
+    }
+  }
+  bar.addEventListener('pointerdown',event=>{
+    if(!event.isPrimary||event.button!==0||gesture)return
+    blockClick=false
+    const rect=buttons[0].getBoundingClientRect()
+    gesture={id:event.pointerId,x:event.clientX,start:rect.left,width:rect.width,moved:false}
+    const source=event.target.closest('button')||bar
+    source.setPointerCapture(event.pointerId)
+  })
   bar.addEventListener('pointermove',event=>{
-    if(reducedMotion.matches)return
-    const bounds=bar.getBoundingClientRect()
-    lens.style.setProperty('--shine',`${100*(event.clientX-bounds.left)/bounds.width}%`)
+    if(!gesture||gesture.id!==event.pointerId)return
+    if(!gesture.moved&&Math.abs(event.clientX-gesture.x)<4)return
+    gesture.moved=true
+    bar.classList.add('tracking')
+    track(event.clientX)
   })
-  bar.addEventListener('click',()=>{
-    if(!reducedMotion.matches)lens.classList.add('moving')
-  })
-  lens.onanimationend=()=>lens.classList.remove('moving')
+  bar.addEventListener('pointerup',event=>finish(event,true))
+  bar.addEventListener('pointercancel',event=>finish(event,false))
+  bar.addEventListener('lostpointercapture',event=>finish(event,false))
+  bar.addEventListener('click',event=>{
+    // A touch release can dispatch an extra click on the original captured tab.
+    if(blockClick&&event.isTrusted&&event.detail!==0){
+      blockClick=false
+      event.preventDefault()
+      event.stopImmediatePropagation()
+    }
+  },true)
+  bar.addEventListener('contextmenu',event=>event.preventDefault())
 }
-render()
