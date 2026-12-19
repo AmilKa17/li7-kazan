@@ -15,6 +15,9 @@ $('#help').onclick = ()=>sheet('О модели',`<p>Лицей-интернат
   <p>Внутри помещения проведите по экрану для осмотра, перемещайтесь стрелками или WASD. На клавиатуре Q и E меняют высоту. Кнопка со стрелкой по кругу вернет общий вид.</p>`)
 rooms.forEach(([label],i)=>$('#view').add(new Option(label,i+1)))
 
+let pendingLocation
+function queueLocation(event){ pendingLocation=event.detail }
+window.addEventListener('locate',queueLocation)
 async function startModel(){
   const T = window.Lyceum3D
   const parent = $('#scene')
@@ -73,7 +76,7 @@ async function startModel(){
       part.visible=inside||layer==='S'||(!layer.startsWith('C')&&(!floor||layer===String(floor)))
     }
     renderer.clippingPlanes=cut?[new T.Plane(new T.Vector3(0,-1,0),floor===1?1.23:4.53)]:[]
-    scene.environmentIntensity=inside?.6:.38
+    scene.environmentIntensity=inside ? .6 : .38
     sky.intensity=inside?2.45:1.6
     sun.intensity=inside?.47:2.13
     renderer.toneMappingExposure=inside?.98:1.04
@@ -134,7 +137,12 @@ async function startModel(){
   $('#reset').onclick=()=>{floor=0;cut=flat=false;overview()}
   $('#top').onclick=()=>{flat=!flat;overview()}
   $('#cut').onclick=()=>{cut=!cut;if(inside) overview();else refresh()}
-  window.addEventListener('locate',e=>{floor=e.detail.level;visit(e.detail.room)})
+  function locate(detail){
+    floor=detail.level
+    visit(detail.room)
+  }
+  window.removeEventListener('locate',queueLocation)
+  window.addEventListener('locate',e=>locate(e.detail))
   canvas.onpointerdown=e=>{
     if(!inside)return
     transition=null
@@ -194,6 +202,7 @@ async function startModel(){
     requestAnimationFrame(tick)
   }
   overview(false)
+  if(pendingLocation) locate(pendingLocation)
   tick(last)
   $('#loading').hidden=true
 }

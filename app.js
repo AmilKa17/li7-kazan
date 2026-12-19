@@ -378,4 +378,16 @@ modal.onclick = event => {
   if (event.clientY < r.top || event.clientX < r.left || event.clientX > r.right) closeSheet()
 }
 $('.close').innerHTML = icon('close',19)
+for(const bar of document.querySelectorAll('.switch')){
+  const lens=bar.querySelector('i')
+  bar.addEventListener('pointermove',event=>{
+    if(reducedMotion.matches)return
+    const bounds=bar.getBoundingClientRect()
+    lens.style.setProperty('--shine',`${100*(event.clientX-bounds.left)/bounds.width}%`)
+  })
+  bar.addEventListener('click',()=>{
+    if(!reducedMotion.matches)lens.classList.add('moving')
+  })
+  lens.onanimationend=()=>lens.classList.remove('moving')
+}
 render()

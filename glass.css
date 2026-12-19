@@ -56,6 +56,13 @@ footer:before { content:""; position:absolute; inset:-20px 0 calc(-1 * var(--saf
 .switch i { position:absolute; inset:4px auto 4px 4px; width:calc((100% - 8px) / var(--count)); transform:translateX(calc(var(--slot)*100%)); transition:transform .48s cubic-bezier(.18,1.22,.29,1); pointer-events:none }
 .switch i::before { content:""; position:absolute; inset:0; border-radius:40px; background:linear-gradient(155deg,#ffffff99,#d7e6fa75 50%,#edf4ffad); box-shadow:inset 1px 1px 1px #fff,inset -1px -1px 2px #fff,0 1px 4px #5e749128; transition:transform .25s }
 .switch:active i::before { transform:scale(1.12,.93) }
+.switch i::after {
+  content:""; position:absolute; inset:0; border-radius:38px;
+  background:radial-gradient(ellipse 55% 120% at var(--shine,24%) 0%,#fffe,transparent 72%);
+  border-top:1px solid white; border-bottom:1px solid #fff9;
+}
+.switch i.moving { animation:stretch .46s var(--ease) }
+@keyframes stretch { 35% { scale:1.19 .89 } 78% { scale:.96 1.03 } }
 .switch button { z-index:1; flex:1; white-space:nowrap; font-size:13px; min-height:44px; transition:color .23s,transform .23s }
 nav { flex:1 }
 nav button { flex-direction:column; height:52px; gap:3px; font-size:10px!important; font-weight:670 }
