@@ -1,8 +1,13 @@
 import tls from 'node:tls'
 import {randomInt} from 'node:crypto'
 
+function relayReady(){
+  return Boolean(process.env.MAIL_RELAY_URL?.trim()&&process.env.MAIL_RELAY_SECRET?.trim())
+}
+
 export function mailReady(){
   if(process.env.LI7_MAIL_MOCK==='1')return true
+  if(relayReady())return true
   return Boolean(process.env.SMTP_HOST?.trim()&&process.env.SMTP_USER?.trim()&&process.env.SMTP_PASS?.trim())
 }
 
@@ -56,6 +61,20 @@ async function command(socket,line,ok){
     throw err
   }
   return reply
+}
+
+async function relaySend({to,subject,text,html}){
+  const url=process.env.MAIL_RELAY_URL.trim()
+  const secret=process.env.MAIL_RELAY_SECRET.trim()
+  const response=await fetch(url,{
+    method:'POST',
+    headers:{
+      'content-type':'application/json',
+      authorization:`Bearer ${secret}`
+    },
+    body:JSON.stringify({to,subject,text,html})
+  })
+  if(!response.ok)throw Error(`relay ${response.status}`)
 }
 
 async function smtpSend({to,subject,text,html}){
@@ -123,7 +142,8 @@ export async function sendVerifyMail({to,name,code}){
   }
   if(!mailReady())throw Object.assign(Error('Почта на сервере не настроена'),{status:502})
   try{
-    await smtpSend({to,subject,text,html})
+    if(relayReady())await relaySend({to,subject,text,html})
+    else await smtpSend({to,subject,text,html})
   }catch(err){
     const msg=String(err.message||'')
     if(err.smtp===535||/auth|credential|password/i.test(msg)){
