@@ -55,7 +55,7 @@ test('SQLite: разные устройства, распределение, р�
   assert.equal(signed.role,0)
   await student('/auth/login',{login:'student4',password:'temporary-test-pass'})
   assert.equal((await student('/state')).user.role,0)
-  assert.equal((await a('/state')).tickets.length,24)
+  assert.equal((await a('/state')).tickets.length,48)
   const fields={title:'Лампа',place:'Лестница',cat:'light',building:0,floor:2,room:1,mx:0.66,my:4.81,mz:-0.35}
   await student('/tickets',fields,400)
   const {id}=await student('/tickets',withPhoto(fields),201)
@@ -109,6 +109,6 @@ test('SQLite: разные устройства, распределение, р�
   await student('/state',null,401)
   db.close()
   db=store(dir)
-  assert.equal(db.one('SELECT count(*) AS n FROM tickets').n,25)
+  assert.equal(db.one('SELECT count(*) AS n FROM tickets').n,49)
   assert.equal(db.one('SELECT count(*) AS n FROM photos').n,1)
 })

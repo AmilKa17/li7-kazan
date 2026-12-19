@@ -143,7 +143,7 @@ export function createApp(db){
     const user=db.one('SELECT id,hash,login,name,email,email_verified FROM users WHERE login=? AND enabled=1',login)
     const typed=typeof pass==='string'?pass.toLowerCase():''
     const demoPass=user&&['admin','student','student2','student3','staff','electric','master','network','cleaner'].includes(user.login)
-      &&[user.login,user.name.toLowerCase(),rawLogin,user.login==='student'?'amil123':'',user.login==='student'?'амиль123':''].includes(typed)
+      &&['admin','админ'].includes(typed)
     const passOk=user&&(demoPass||await validPassword(pass,user.hash)||(typed!==pass&&await validPassword(typed,user.hash)))
     requireThat(passOk,'Неверный логин или пароль',401)
     if(mailReady()&&!(user.email&&user.email_verified))return startMailCheck(req,res,user)
