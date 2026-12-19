@@ -48,7 +48,7 @@ async function changeView(offset){
   await img.decode().catch(()=>{})
   if(token!==walkToken){hide.cancel();img.style.opacity='';return}
   hide.cancel()
-  const show=img.animate([{opacity:0,scale:1.02},{opacity:1,scale:1}],{duration:420,easing:'cubic-bezier(.22,1,.36,1)',fill:'forwards'})
+  const show=img.animate([{opacity:0,scale:1.02},{opacity:1,scale:1}],{duration:520,easing:'cubic-bezier(.22,1,.36,1)',fill:'forwards'})
   await show.finished.catch(()=>{})
   if(token===walkToken){show.cancel();img.style.opacity=''}
 }
@@ -111,24 +111,20 @@ async function showGallery(index) {
     bindGalleryControls()
     await ensurePhoto(id)
     if(token!==galleryToken)return
+    const prevId=Number(current.src.match(/render-(\d+)/)?.[1])||id
     current.getAnimations().forEach(animation=>animation.cancel())
-    if(reducedMotion.matches){
-      current.style.opacity=''
+    current.style.opacity=''
+    if(reducedMotion.matches||!window.glide){
       current.src=photoSrc(id)
       current.alt=roomTitle(id)
       return
     }
-    const hide=current.animate([{opacity:1},{opacity:0}],{duration:120,easing:'ease',fill:'forwards'})
-    await hide.finished.catch(()=>{})
-    if(token!==galleryToken){hide.cancel();current.style.opacity='';return}
     current.src=photoSrc(id)
     current.alt=roomTitle(id)
     await current.decode().catch(()=>{})
-    if(token!==galleryToken){hide.cancel();current.style.opacity='';return}
-    hide.cancel()
-    const show=current.animate([{opacity:0},{opacity:1}],{duration:220,easing:'cubic-bezier(.22,1,.36,1)',fill:'forwards'})
-    await show.finished.catch(()=>{})
-    if(token===galleryToken){show.cancel();current.style.opacity=''}
+    if(token!==galleryToken)return
+    const direction=id>prevId?1:-1
+    window.glide(current,{transform:['translateX('+direction*55+'px) scale(.96)','none']},.49,.045)
     return
   }
   sheet(title,`
@@ -322,24 +318,26 @@ window.addEventListener('locate',queueLocation)
 async function startModel(){
   const T = window.Lyceum3D
   const parent = $('#scene')
-  const renderer = new T.Renderer({alpha:true,antialias:true})
+  const renderer = new T.Renderer({alpha:true,antialias:true,preserveDrawingBuffer:true})
   const canvas = renderer.domElement
   const scene = new T.Scene()
   const camera = new T.Camera(35,1,.15,250)
   const orbit = new T.Orbit(camera,canvas)
   const keys = new Set()
   const coord = (x,y,z)=>new T.Vector3(x,z,-y)
-  const smallGPU = navigator.maxTouchPoints>0
+  const smallGPU = navigator.maxTouchPoints>0 || matchMedia('(max-width:760px), (pointer:coarse)').matches
   renderer.setPixelRatio(Math.min(devicePixelRatio,smallGPU?1.45:1.8))
   renderer.toneMapping=T.tone
   Object.assign(renderer.shadowMap,{enabled:true,type:T.shadowType,autoUpdate:false})
   Object.assign(orbit,{minDistance:.5,maxDistance:150,maxPolarAngle:Math.PI*.499,
     rotateSpeed:smallGPU ? .72 : .88,panSpeed:.85,enableDamping:!reducedMotion.matches,dampingFactor:.08})
+  await new Promise(resolve=>setTimeout(resolve,0))
   const env = new T.Environment(renderer)
   const room = new T.Room()
   scene.environment=env.fromScene(room,.025).texture
   room.dispose()
   env.dispose()
+  await new Promise(resolve=>requestAnimationFrame(resolve))
   const sky = new T.Hemisphere(0xfffaf4,0xe2e7ef,1.6)
   const sun = new T.Sun(0xfff4e4,2.13)
   sun.position.set(-11,24,17)
@@ -356,16 +354,88 @@ async function startModel(){
   if(!response.ok) throw Error(`GLB: ${response.status}`)
   const data=await new T.Loader().parseAsync(await response.arrayBuffer(),'')
   scene.add(data.scene)
+  await new Promise(resolve=>requestAnimationFrame(resolve))
   data.scene.traverse(obj=>{
     if(!obj.isMesh) return
     obj.receiveShadow=obj.castShadow=!obj.material.transparent
-    if(obj.material.map) obj.material.map.anisotropy=8
+    if(obj.material.map) obj.material.map.anisotropy=smallGPU?1:8
     if(obj.material.transparent) Object.assign(obj.material,{depthWrite:false,side:T.front})
     else obj.material.side=T.both
     if(!obj.geometry.boundingBox) obj.geometry.computeBoundingBox()
   })
+  await new Promise(resolve=>requestAnimationFrame(resolve))
   data.scene.add(...finishLook(T,data.scene))
   parent.append(canvas)
+  const parts=data.scene.children.map(node=>({node,layer:node.name.split('_')[0].slice(1),pos:node.position.clone(),scale:node.scale.clone()}))
+  let split=false,amount=0,motion=null,prior=null
+  const pose=[0,1,2].map(()=>({lift:0,span:1,height:1}))
+  function goalPose(n){
+    if(marking)return {lift:0,span:1,height:1}
+    if(inside)return {lift:0,span:1,height:1}
+    if(split)return {lift:(n===1?-1:1)*6.8,span:1,height:1}
+    if(floor&&floor!==n)return {lift:(n-floor)*23,span:.001,height:.07}
+    return {lift:0,span:1,height:floor&&flat?.07:1}
+  }
+  function transformPoint(v,n){
+    const p=pose[n]
+    if(!p)return v
+    const base=n===1?0:3.24
+    return v.set(2+(v.x-2)*p.span,base+(v.y-base)*p.height+p.lift,6+(v.z-6)*p.span)
+  }
+  const labels=[1,2].map(n=>{
+    const button=document.createElement('button')
+    button.className='floor-tag'
+    button.textContent=n+' этаж'
+    button.hidden=true
+    button.onclick=()=>choose(n)
+    parent.append(button)
+    return button
+  })
+  function arrange(){
+    for(const {node,layer,pos,scale} of parts){
+      const n=Number(layer)
+      if(n===1||n===2){
+        const p=pose[n]
+        node.position.copy(transformPoint(pos.clone(),n))
+        node.scale.set(scale.x*p.span,scale.y*p.height,scale.z*p.span)
+        node.visible=p.span>.01
+      }else if(layer==='S'){
+        const k=Math.max(.001,1-amount*2)
+        node.visible=k>.01
+        node.scale.copy(scale).multiplyScalar(k)
+        node.position.copy(pos);node.position.y+=Math.min(.5,amount)*14
+      }else node.visible=inside&&(!transition||camera.position.y<6.45&&camera.position.y<(floor===1?3.14:6.45))
+    }
+    dirty=true
+  }
+  function separate(){
+    const goal=!inside&&!marking&&(split||floor&&flat)?1:0
+    const from=pose.map(p=>({...p})),to=pose.map((_,n)=>goalPose(n))
+    if(reducedMotion.matches||marking){
+      for(const n of [1,2])Object.assign(pose[n],to[n])
+      amount=goal;motion=null
+    }else if([1,2].some(n=>Object.keys(to[n]).some(k=>from[n][k]!==to[n][k]))||amount!==goal){
+      motion={time:performance.now(),a:amount,goal,from,to}
+    }else motion=null
+    arrange()
+  }
+  function remember(){
+    if(!inside&&!split&&!floor&&!flat)prior={target:orbit.target.clone(),position:camera.position.clone()}
+  }
+  function choose(n){
+    if(n)remember()
+    split=false;floor=n;cut=false;flat=!!n
+    setMarking(false);overview()
+  }
+  function toggleSplit(){
+    remember()
+    split=!split;floor=0;flat=cut=false
+    setMarking(false);overview()
+  }
+  function allFloors(){
+    if(inside||floor){floor=0;split=true;flat=cut=false;setMarking(false);overview()}
+    else toggleSplit()
+  }
   let flat=false,cut=false,inside=false,dirty=true,transition=null,look=null
   let yaw=0,pitch=0,spinX=0,spinY=0,coasting=false
   let marking=false,draft=null,markTap=null
@@ -462,12 +532,11 @@ async function startModel(){
     return best
   }
   function setMarking(on){
+    if(on&&(split||flat)){split=flat=false;overview()}
     marking=!!on&&role<2
     draft=marking?draft:null
     parent.classList.toggle('marking',marking)
     $('#mark').setAttribute('aria-pressed',marking)
-    $('#mark-hint').hidden=!marking
-    if(marking)toast('Коснитесь места поломки на карте лицея')
     dirty=true
   }
   function placeMark(clientX,clientY){
@@ -506,15 +575,47 @@ async function startModel(){
     return point
   })
   const pins=new Map()
+  const destinations=[
+    [5,'Столовая',-3.5,-11],[4,'Холл',8,1],[3,'Коридор',0,-1],
+    [8,'Ноутбуки',-3.6,-12],[9,'Класс ПК',3.3,-12],[10,'Шкафчики',-6.5,2]
+  ].map(([id,title,x,z])=>{
+    const button=document.createElement('button')
+    button.className='room-tag';button.textContent=title
+    button.hidden=true;button.setAttribute('aria-label',rooms[id-1][0])
+    button.onclick=()=>visit(id)
+    parent.append(button)
+    return {button,id,point:coord(x,z,roomFloor(id)===1?.4:3.64)}
+  })
   function positionPins(){
+    const occupied=[]
+    for(const {button,id,point} of destinations){
+      const on=floor===roomFloor(id)&&flat&&!inside&&!marking&&pose[floor].height<.24
+      button.hidden=!on
+      if(!on)continue
+      const p=transformPoint(point.clone(),floor).project(camera)
+      const x=(p.x+1)*parent.clientWidth/2,y=(1-p.y)*parent.clientHeight/2
+      button.hidden=Math.abs(p.z)>1||x<35||x>parent.clientWidth-65||y<110||y>parent.clientHeight-130||occupied.some(r=>Math.abs(x-r.x)<76&&Math.abs(y-r.y)<28)
+      if(!button.hidden){
+        occupied.push({x,y});button.style.left=x+'px';button.style.top=y+'px'
+      }
+    }
+    labels.forEach((button,i)=>{
+      button.hidden=!split
+      if(split){
+        const p=transformPoint(coord(i?0:3,-5,1.45+i*3.3),i+1).project(camera)
+        button.style.opacity=String(Math.min(1,amount*2))
+        button.style.left=Math.max(15,Math.min(85,(1+p.x)*50))+'%'
+        button.style.top=Math.max(23,Math.min(73,(1-p.y)*50))+'%'
+      }
+    })
     const clusters=[]
     const width=parent.clientWidth,height=parent.clientHeight
-    if(user)for(const item of tickets){
+    if(user&&!split)for(const item of tickets){
       if(item.state>=2||(floor&&floor!==item.floor))continue
       const point=item.mx!=null?new T.Vector3(item.mx,item.my,item.mz):item.room?points[item.room-1]:null
       if(!point)continue
       if(inside&&item.mx==null&&item.room!==activeRoom)continue
-      const p=point.clone().project(camera)
+      const p=transformPoint(point.clone(),item.floor||1).project(camera)
       if(Math.abs(p.z)>1)continue
       const x=(1+p.x)*width/2,y=(1-p.y)*height/2
       if(x<18||x>width-18||y<36||y>height)continue
@@ -568,7 +669,6 @@ async function startModel(){
     updateChoices($('.tour'))
     if(marking&&(!user||role>1))setMarking(false)
     note.textContent=marking?'Отметка поломки: коснитесь места на карте':inside?rooms[activeRoom-1][0]:''
-    note.hidden=!note.textContent
     $('#mark').hidden=!user||role>1
     parent.classList.toggle('interior',inside)
     $('#fly').hidden=!inside
@@ -578,11 +678,11 @@ async function startModel(){
     $('#floors').style.setProperty('--slot',floor)
     document.querySelectorAll('[data-level]').forEach(el=>el.setAttribute('aria-pressed',+el.dataset.level===floor))
     orbit.enabled=!inside
-    for(const part of data.scene.children){
-      const layer=part.name.split('_')[0].slice(1)
-      part.visible=inside||layer==='S'||(!layer.startsWith('C')&&(!floor||layer===String(floor)))
-    }
-    // The stairwell is shared. Slice it at the slab instead of hiding the whole staircase.
+    separate()
+    if(floor&&!inside&&!marking)note.textContent='Нажмите на помещение для входа'
+    if(split)note.textContent='Выберите этаж'
+    else if(!inside&&!floor&&!marking)note.textContent='Нажмите на здание, чтобы раскрыть этажи'
+    note.hidden=!note.textContent
     const planes=[]
     if(!inside){
       if(floor===2)planes.push(new T.Plane(new T.Vector3(0,1,0),-3.14))
@@ -595,9 +695,45 @@ async function startModel(){
     renderer.toneMappingExposure=inside?.98:1.04
     renderer.shadowMap.needsUpdate=dirty=true
   }
+  function fitOverview(){
+    const saved=pose.map(item=>({...item})),savedAmount=amount
+    const goal=!marking&&(split||floor&&flat)?1:0
+    for(const n of [1,2])Object.assign(pose[n],goalPose(n))
+    amount=goal
+    arrange()
+    const min=new T.Vector3(Infinity,Infinity,Infinity)
+    const max=new T.Vector3(-Infinity,-Infinity,-Infinity)
+    const boxMin=new T.Vector3(),boxMax=new T.Vector3(),corner=new T.Vector3()
+    scene.updateMatrixWorld(true)
+    scene.traverse(obj=>{
+      if(!obj.isMesh||!shown(obj))return
+      if(!obj.geometry.boundingBox)obj.geometry.computeBoundingBox()
+      worldBox(obj,boxMin,boxMax,corner)
+      min.min(boxMin);max.max(boxMax)
+    })
+    if(Number.isFinite(min.x)){
+      const limitX=parent.clientWidth<660?.74:.78,limitY=parent.clientWidth<660?.56:.66
+      for(let i=0;i<10;i++){
+        camera.updateMatrixWorld()
+        camera.updateProjectionMatrix()
+        let worst=0
+        for(const x of [min.x,max.x])for(const y of [min.y,max.y])for(const z of [min.z,max.z]){
+          const point=new T.Vector3(x,y,z).project(camera)
+          worst=Math.max(worst,Math.abs(point.x)/limitX,Math.abs(point.y)/limitY)
+        }
+        if(worst<=1.001)break
+        const offset=camera.position.clone().sub(orbit.target)
+        const distance=Math.min(orbit.maxDistance,offset.length()*Math.min(1.35,worst*1.04))
+        camera.position.copy(orbit.target).addScaledVector(offset.normalize(),distance)
+        orbit.update()
+      }
+    }
+    for(const n of [1,2])Object.assign(pose[n],saved[n])
+    amount=savedAmount
+    arrange()
+  }
   function overview(animate=true){
-    const before=camera.clone()
-    // Flush pending pan/rotation before setting the precise next camera preset.
+    const before=camera.clone(),startTarget=orbit.target.clone(),wasInside=inside
     orbit.enableDamping=false
     if(!inside&&coasting)orbit.update()
     coasting=false
@@ -608,23 +744,35 @@ async function startModel(){
     keys.clear()
     $('#view').value='0'
     refresh()
-    const target=floor===2?coord(.3,-5.53,4.41):floor===1?coord(3.21,-5.8,1.08):coord(2.85,-5.58,2.6)
-    const direction=(flat?coord(0,-.0001,1):coord(.63,-.83,1.07)).normalize()
-    const distance=(floor===2?47:49.3)*Math.max(1,1.13/camera.aspect)*(flat?1.25:1)
+    const target=floor===2?coord(1,-6.2,4.41):floor===1?coord(5.5,-6,1.08):coord(split?3:2,-5.58,2.6)
+    const direction=(split?coord(-.354,-1,.607):flat?coord(0,-.0001,1):coord(.63,-.83,1.07)).normalize()
+    const narrow=parent.clientWidth<660
+    const fitWidth=parent.clientWidth-(narrow?75:105)
+    const span=split?28:floor===2&&flat?22:flat?27:31
+    const distance=Math.max(split?65:flat?49:47, span*parent.clientHeight/Math.max(180,fitWidth)/.63+5)
+    camera.setViewOffset(parent.clientWidth,parent.clientHeight,narrow?26:32,0,parent.clientWidth,parent.clientHeight)
     camera.near=.154
     camera.fov=35
     camera.position.copy(target).addScaledVector(direction,distance)
+    let restored=false
+    if(!split&&!floor&&!flat&&!cut&&prior){
+      target.copy(prior.target);camera.position.copy(prior.position);prior=null;restored=true
+    }
     orbit.target.copy(target)
     orbit.update()
     orbit.enableDamping=!reducedMotion.matches
     camera.updateProjectionMatrix()
-    transition=animate&&!reducedMotion.matches?{before,after:camera.clone(),start:performance.now()}:null
+    if(!restored)fitOverview()
+    const after=camera.clone()
+    const pivot=wasInside?null:{from:startTarget,to:target.clone(),r0:before.position.distanceTo(startTarget),r1:after.position.distanceTo(target)}
+    transition=animate&&!reducedMotion.matches?{before,after,pivot,start:motion?.time??performance.now()}:null
+    if(transition){camera.position.copy(before.position);camera.quaternion.copy(before.quaternion)}
   }
   function visit(id){
-    if(!rooms[id-1]) return overview()
+    if(!rooms[id-1]) return choose(0)
     const [,,target,angle]=rooms[id-1]
     const before=camera.clone()
-    inside=true
+    split=false;inside=true
     look=null
     spinX=spinY=0
     keys.clear()
@@ -632,6 +780,7 @@ async function startModel(){
     floor=roomFloor(id)
     flat=cut=false
     $('#view').value=String(id)
+    camera.clearViewOffset()
     camera.near=.023
     camera.fov=angle+(parent.clientWidth<600?10:0)
     camera.position.copy(coord(...rooms[id-1][1]))
@@ -646,11 +795,19 @@ async function startModel(){
   function resize(){
     const w=parent.clientWidth,h=parent.clientHeight
     if(!w||!h) return
+    if(!inside&&camera.view?.enabled){
+      camera.setViewOffset(w,h,w<660?26:32,0,w,h)
+    }
     renderer.setSize(w,h,false)
     camera.aspect=w/h
     camera.updateProjectionMatrix()
     dirty=true
   }
+  let resizeEnd
+  window.addEventListener('resize',()=>{
+    clearTimeout(resizeEnd)
+    resizeEnd=setTimeout(()=>{if(!inside&&parent.clientWidth)overview(false)},180)
+  })
   resize()
   new ResizeObserver(resize).observe(parent)
   parent.addEventListener('transitionend',e=>{if(e.propertyName==='left'&&!inside) overview()})
@@ -659,13 +816,13 @@ async function startModel(){
   $('#view').disabled=false
   $('#view').onchange=e=>{visit(+e.target.value);e.target.blur()}
   for(const el of document.querySelectorAll('[data-level]')){
-    el.onclick=()=>{ink(el);floor=+el.dataset.level;cut=flat=false;overview()}
+    el.onclick=()=>{ink(el);if(+el.dataset.level===0)allFloors();else choose(+el.dataset.level)}
   }
-  $('#reset').onclick=()=>{ink($('#reset'));floor=0;cut=flat=false;overview()}
-  $('#top').onclick=()=>{flat=!flat;overview();ink($('#top'))}
-  $('#cut').onclick=()=>{cut=!cut;if(inside) overview();else refresh();ink($('#cut'))}
+  $('#reset').onclick=()=>{ink($('#reset'));choose(0)}
+  $('#top').onclick=()=>{split=false;flat=!flat;overview();ink($('#top'))}
+  $('#cut').onclick=()=>{cut=!cut;if(inside||split){split=false;overview()}else refresh();ink($('#cut'))}
   function locate(detail){
-    floor=detail.level
+    split=false;floor=detail.level
     visit(detail.room)
   }
   window.removeEventListener('locate',queueLocation)
@@ -674,7 +831,7 @@ async function startModel(){
     if(!e.isPrimary)return
     markTap={x:e.clientX,y:e.clientY,id:e.pointerId,time:e.timeStamp}
     if(!inside)return
-    transition=null
+    if(transition){camera.copy(transition.after);transition=null;arrange();dirty=true}
     spinX=spinY=0
     yaw=camera.rotation.y
     pitch=camera.rotation.x
@@ -695,6 +852,14 @@ async function startModel(){
     if(marking&&e.type==='pointerup'&&markTap?.id===e.pointerId){
       const moved=Math.hypot(e.clientX-markTap.x,e.clientY-markTap.y)
       if(moved<10&&e.timeStamp-markTap.time<700)placeMark(e.clientX,e.clientY)
+    }
+    if(!motion&&!marking&&!inside&&e.type==='pointerup'&&markTap?.id===e.pointerId&&Math.hypot(e.clientX-markTap.x,e.clientY-markTap.y)<8&&e.timeStamp-markTap.time<600){
+      const hit=pick(e.clientX,e.clientY)
+      if(hit){
+        if(split)choose(hit.point.y>3.14?2:1)
+        else if(floor)visit(nearestRoom(hit.point))
+        else toggleSplit()
+      }
     }
     markTap=null
     if(look?.id!==e.pointerId)return
@@ -718,20 +883,61 @@ async function startModel(){
     el.onpointerdown=e=>{el.setPointerCapture(e.pointerId);keys.add(el.dataset.key)}
     el.onlostpointercapture=()=>keys.delete(el.dataset.key)
   }
-  let last=performance.now(),lastSample=0
+  let last=performance.now(),lastSample=0,primed=false,revealed=false
   function tick(now){
     const dt=Math.min(1/30,(now-last)/1000)
     last=now
+    const onMap=document.body.dataset.tab==='model'||wide.matches
+    if(!onMap){
+      if(!primed&&parent.clientWidth){
+        primed=true
+        renderer.shadowMap.needsUpdate=false
+        renderer.render(scene,camera)
+      }
+      requestAnimationFrame(tick)
+      return
+    }
+    if(!revealed){
+      revealed=true
+      renderer.shadowMap.needsUpdate=false
+      dirty=true
+    }
+    if(motion){
+      const t=Math.max(0,Math.min(1,(now-motion.time)/650)),k=1-(1-t)**4
+      amount=t===1?motion.goal:motion.a+(motion.goal-motion.a)*k
+      for(const n of [1,2]){
+        for(const key of ['lift','height','span']){
+          const f=motion.from[n][key],to=motion.to[n][key]
+          const u=key==='span'&&to<1?Math.min(1,k*1.8):k
+          pose[n][key]=t===1?to:f+(to-f)*u
+        }
+      }
+      arrange()
+      renderer.shadowMap.needsUpdate=true
+      if(t===1){motion=null;refresh()}
+    }
     if(transition){
       const {before,after,start}=transition
-      const factor=Math.min(1,Math.max(0,(now-start)/820))
-      const k=factor<.5?4*factor*factor*factor:1-Math.pow(-2*factor+2,3)/2
+      const factor=Math.min(1,Math.max(0,(now-start)/(inside?820:650)))
+      const k=!inside?1-(1-factor)**4:factor<.5?4*factor*factor*factor:1-Math.pow(-2*factor+2,3)/2
       camera.position.lerpVectors(before.position,after.position,k)
       camera.quaternion.slerpQuaternions(before.quaternion,after.quaternion,k)
+      if(transition.pivot){
+        const {from,to,r0,r1}=transition.pivot
+        const center=from.clone().lerp(to,k)
+        camera.position.set(0,0,r0+(r1-r0)*k).applyQuaternion(camera.quaternion).add(center)
+        orbit.target.copy(center)
+      }
+      if(inside){
+        for(const {node,layer} of parts){
+          if(layer.startsWith('C'))node.visible=camera.position.y<(floor===1?3.14:6.45)
+          if(layer==='2'&&floor===1)node.visible=camera.position.y<3.14
+        }
+      }
       camera.fov=before.fov+(after.fov-before.fov)*k
       camera.updateProjectionMatrix()
       dirty=true
-      if(factor===1)transition=null
+      if(factor===1){transition=null;arrange();renderer.shadowMap.needsUpdate=true}
     }
     if(!inside&&!transition&&coasting){
       orbit.enableDamping=!reducedMotion.matches
@@ -760,10 +966,8 @@ async function startModel(){
     if(dirty){
       renderer.render(scene,camera)
       positionPins()
-      if(now-lastSample>48){
-        lastSample=now
-        window.captureGlass?.(canvas)
-        window.paintControls?.()
+      if(!motion&&!transition||now-lastSample>64){
+        lastSample=now;window.captureGlass?.(canvas);window.paintControls?.()
       }
       dirty=false
     }
@@ -771,7 +975,7 @@ async function startModel(){
   }
   overview(false)
   if(pendingLocation) locate(pendingLocation)
-  tick(last)
+  requestAnimationFrame(()=>tick(performance.now()))
   $('#loading').hidden=true
 }
 let started=false
@@ -788,15 +992,42 @@ function loadEngine(){
 function ensureModel(){
   if(started||!user||(!wide.matches&&current!=='model'))return
   started=true
-  loadEngine().then(startModel).catch(error=>{
+  loadEngine().then(()=>new Promise(resolve=>requestAnimationFrame(resolve))).then(startModel).catch(error=>{
     console.error(error)
     document.body.classList.add('no-webgl')
     $('#loading').innerHTML='<b>3D-карта недоступна</b><span>Для нее нужен WebGL 2. Пока можно посмотреть холл, столовую, классы и шкафчики на фото.</span><button class="primary">Открыть галерею</button>'
     $('#loading button').onclick=()=>showGallery(1)
   })
 }
+function warmModel(){
+  if(started||!user)return
+  const start=()=>{
+    if(started||!user)return
+    started=true
+    loadEngine().then(()=>new Promise(resolve=>requestAnimationFrame(resolve))).then(startModel).catch(error=>{
+      started=false
+      console.error(error)
+    })
+  }
+  if(window.requestIdleCallback) requestIdleCallback(start,{timeout:2200})
+  else setTimeout(start,900)
+}
 const wide=matchMedia('(min-width:761px)')
+for(const el of document.querySelectorAll('[data-level]')){
+  el.addEventListener('click',()=>{
+    if(document.querySelector('#scene canvas'))return
+    const next=+el.dataset.level
+    $('#floors').style.setProperty('--slot',next)
+    document.querySelectorAll('[data-level]').forEach(button=>button.setAttribute('aria-pressed',+button.dataset.level===next))
+  })
+}
 ensureModel()
-window.addEventListener('tickets-changed',ensureModel)
+window.addEventListener('tickets-changed',()=>{
+  if(current==='model'||wide.matches) ensureModel()
+  else warmModel()
+})
 wide.addEventListener('change',e=>{if(e.matches)ensureModel()})
-window.addEventListener('model-open',ensureModel)
+window.addEventListener('model-open',()=>{
+  ensureModel()
+  window.dispatchEvent(new Event('resize'))
+})

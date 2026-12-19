@@ -1,0 +1,30 @@
+#optics{position:absolute;inset:-8px;width:calc(100% + 16px);height:calc(100% + 16px);pointer-events:none}
+nav.live i{visibility:hidden}
+nav.live.glass{background:transparent;overflow:visible}
+nav.live button{position:relative}
+.model-ui .sampled{isolation:isolate}
+.refraction{position:absolute;inset:0;width:100%;height:100%;border-radius:inherit;pointer-events:none;z-index:-1;opacity:.34}
+@media(prefers-reduced-motion:no-preference){
+button:active:not(:disabled){scale:.955}
+nav button svg{transition:scale .34s var(--spring)}
+nav button:active svg{scale:.86}
+nav button[aria-current] svg{scale:1.04}
+}
+#scene .floor-tag{position:absolute;z-index:2;translate:-50% -50%;font:600 13px Manrope,sans-serif;background:#fffffff0;padding:10px 15px;border-radius:22px;box-shadow:0 2px 9px #1112}
+#scene .floor-tag[hidden]{display:none}
+#scene #markers{z-index:3}
+
+#loading:not([hidden]){z-index:1;pointer-events:none;background:linear-gradient(#fffc,#fff9),url(render-0.jpg) center/contain no-repeat; color:#353630}
+.no-webgl #loading:not([hidden]){pointer-events:auto;background:linear-gradient(#07234570,#072345aa),url(render-6.jpg) center/cover;color:white}
+
+nav.live.glass{box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none;border-color:transparent}
+nav.live #optics{filter:drop-shadow(0 3px 10px #18283a23)}
+nav.live button{opacity:0}
+nav.live button:focus-visible{opacity:1;background:white;border-radius:28px}
+footer #add{position:relative;z-index:2}
+nav:not(.live) i::before{background:#d9e3efaf;box-shadow:inset 0 1px 2px #fff,0 1px 5px #0f172a15}
+nav:not(.live) button[aria-current]{color:#0566db}
+#scene .floor-tag{will-change:translate;transition:opacity .15s}
+.room-tag{position:absolute;z-index:2;translate:-50% -50%;border-radius:11px;padding:5px 8px;white-space:nowrap;font-size:11px;color:#23262b;background:#ffffffed;box-shadow:0 1px 5px #14213517}
+.room-tag[hidden]{display:none}
+@media(prefers-reduced-motion:no-preference){.room-tag:not([hidden]){animation:land .24s var(--spring)}@keyframes land{from{scale:.75;opacity:0}}}

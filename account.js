@@ -55,6 +55,31 @@ function login(){
   }
   fillLoginNames()
 }
+function askEmail(){
+  page.innerHTML=`<section class="profiles">
+    <h1>Подтвердите почту</h1>
+    <p>На почту придет код. Так лицей проверяет, что аккаунт открывает его владелец.</p>
+    <form id="auth-email">
+      <label>Почта<input name="email" type="email" maxlength="80" autocomplete="email" placeholder="name@yandex.ru" required></label>
+      <p id="auth-error" role="alert"></p>
+      <button class="primary">Получить код</button>
+      <button class="link" type="button" data-tool="mail-back">Назад ко входу</button>
+    </form></section>`
+  $('#auth-email [name=email]')?.focus()
+}
+function askCode(emailHint){
+  page.innerHTML=`<section class="profiles">
+    <h1>Код из письма</h1>
+    <p>Код отправили на ${emailHint||'указанную почту'}. Он действует 10 минут.</p>
+    <form id="auth-code">
+      <label>Код<input name="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" placeholder="6 цифр" required></label>
+      <p id="auth-error" role="alert"></p>
+      <button class="primary">Подтвердить почту</button>
+      <button class="link" type="button" data-tool="mail-resend">Отправить код снова</button>
+      <button class="link" type="button" data-tool="mail-back">Назад ко входу</button>
+    </form></section>`
+  $('#auth-code [name=code]')?.focus()
+}
 async function fillLoginNames(){
   const select=$('#auth [name=login]')
   if(!select)return
@@ -136,12 +161,13 @@ async function users(){
   directory=await api('/admin/users')
   sheet('Учетные записи ЛИ7',`<button class="primary" type="button" data-tool="add-student">Добавить ученика</button>
     ${directory.map(u=>`<button class="row" data-edit="${u.id}" ${u.id===user.id?'disabled':''}>
-    <span><b>${text(u.name)} · ${text(u.login)}</b><small>${roles[u.role]} ${u.enabled?'':'· Отключен'}</small></span>${icon('right',17)}</button>`).join('')}`)
+    <span><b>${text(u.name)} · ${text(u.login)}</b><small>${roles[u.role]} ${u.email_verified?'· Почта подтверждена':u.email?'· Почта ждет код':'· Почта не указана'} ${u.enabled?'':'· Отключен'}</small></span>${icon('right',17)}</button>`).join('')}`)
 }
 function addStudent(){
   sheet('Новый ученик',`<form id="new-student">
     <label>Имя<input name="name" autocomplete="given-name" maxlength="50" required></label>
     <label>Логин<input name="login" placeholder="От 3 символов" required minlength="3" maxlength="40" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+    <label>Почта<input name="email" type="email" maxlength="80" autocomplete="off" placeholder="Можно указать позже"></label>
     <div class="password-field"><label for="new-pass">Пароль</label><input id="new-pass" name="password" type="password" placeholder="Минимум 4 символа" minlength="4" maxlength="128" autocomplete="new-password" required>
     <button id="reveal-new" type="button" aria-label="Показать пароль" aria-pressed="false">${icon('eye',21)}</button></div>
     <button class="primary">Создать аккаунт ученика</button></form>`)
@@ -168,6 +194,7 @@ function editUser(id){
   const checkboxes=(name,list,selected)=>list.map(([key,title])=>`<label class="choice"><input name="${name}" type="checkbox" value="${key}" ${selected.includes(key)?'checked':''}>${title}</label>`).join('')
   sheet(u.name,`<form id="account" data-id="${id}">
     <label>Роль<select name="role">${options(roles,u.role)}</select></label>
+    <label>Почта<input name="email" type="email" maxlength="80" value="${text(u.email||'')}" autocomplete="off"></label>
     <label>Должность<input name="job" value="${text(u.job)}" maxlength="60"></label>
     <label>Доступ<select name="enabled">${options(['Отключен','Разрешен'],u.enabled)}</select></label>
     <section id="scope" ${u.role!==3?'hidden':''}>
@@ -216,7 +243,18 @@ async function analytics([from,to]=range('month'), key=reportKey){
 
 document.addEventListener('click',async event=>{
   const button=event.target.closest('button')
-  if(!button||!user)return
+  if(!button)return
+  if(!user){
+    try{
+      if(button.dataset.tool==='mail-back')login()
+      if(button.dataset.tool==='mail-resend'){
+        button.disabled=true
+        const result=await api('/auth/resend',{})
+        toast(`Новый код отправили на ${result.emailHint}`)
+      }
+    }catch(e){showError(e)}finally{button.disabled=false}
+    return
+  }
   const d=button.dataset
   try{
     if(d.tool==='album')showGallery(walkIndex)
@@ -260,14 +298,22 @@ document.addEventListener('submit',async event=>{
   if(event.submitter)event.submitter.disabled=true
   try{
     if(form.id==='auth'){
-      await api('/auth/login',values)
+      const result=await api('/auth/login',values)
+      if(result.needEmail)askEmail()
+      else if(result.needCode)askCode(result.emailHint)
+      else await sync()
+    }else if(form.id==='auth-email'){
+      const result=await api('/auth/email',values)
+      askCode(result.emailHint)
+    }else if(form.id==='auth-code'){
+      await api('/auth/verify',values)
       await sync()
     }else if(form.id==='new-student'){
       await api('/admin/users',values)
       await users()
     }else if(form.id==='dates')await analytics([values.from,values.to],'')
     else if(form.id==='account'){
-      await api('/admin/users/'+form.dataset.id,{...values,cats:data.getAll('cats'),zones:data.getAll('zones').map(Number)},'PATCH')
+      await api('/admin/users/'+form.dataset.id,{...values,email:values.email||'',cats:data.getAll('cats'),zones:data.getAll('zones').map(Number)},'PATCH')
       await sync(true)
       await users()
     }else{

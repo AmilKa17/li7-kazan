@@ -48,7 +48,10 @@ body { background:white }
 }
 .guest .brand { pointer-events:none }
 #auth { margin-top:25px }
-#auth .link { color:var(--action);margin-top:8px }
+#auth .link,#auth-email .link,#auth-code .link { display:block;width:100%;margin-top:12px;color:#1a1a1a;background:transparent;font-weight:700 }
+#auth-email input,#auth-code input { min-height:52px;padding-inline:16px;background:#f4f4f2 }
+#auth-code input { letter-spacing:.28em;font-size:22px;font-weight:750 }
+#auth-email .primary,#auth-code .primary { margin-top:24px }
 #content .stay { width:100%;min-height:48px;margin-top:10px;border-radius:18px;font-weight:750 }
 #new-student .password-field { position:relative }
 #new-student #new-pass { padding-right:52px }
@@ -284,8 +287,7 @@ button,.photo-actions label { transition:transform .42s var(--spring),box-shadow
   text-shadow:none;
 }
 .controls button,#fly button { border-radius:50% }
-button:active:not(:disabled),.photo-actions label:active { transform:translateY(1px) scale(.98);transition-duration:.08s }
-.chips button:active,.heading .filter:active { transform:none }
+button:active:not(:disabled),.photo-actions label:active { transform:translateY(1px) scale(.94);transition-duration:.08s }
 button.glass:active,.controls button:active,#fly button:active,.photo-actions label:active,
 form .choice-trigger:not(.primary):active,.gallery-controls button:active,dialog .close:active,
 .chips button:active:not([aria-pressed=true]),.options button:active { box-shadow:var(--pressed);background-color:#fff3c4 }

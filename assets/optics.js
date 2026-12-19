@@ -189,18 +189,9 @@
  }
  // Replay only the portion of visible rows below the dock, without capturing the document.
  function paintUnder(ctx,rect){
-  ctx.fillStyle=getComputedStyle(document.body).backgroundColor||'#f7f7f5'
+  ctx.fillStyle='#fff'
   ctx.fillRect(0,0,rect.width,rect.height)
-  if(document.body.dataset.tab==='model'){
-   if(under.width){ctx.drawImage(under,0,0,rect.width,rect.height);return}
-   const img=document.querySelector('#scene canvas')
-   if(!img||!img.width)return
-   const frame=img.getBoundingClientRect()
-   if(!frame.width)return
-   const fx=img.width/frame.width,fy=img.height/frame.height
-   ctx.drawImage(img,(rect.x-frame.x)*fx,(rect.y-frame.y)*fy,rect.width*fx,rect.height*fy,0,0,rect.width,rect.height)
-   return
-  }
+  if(document.body.dataset.tab==='model'){if(under.width)ctx.drawImage(under,0,0,rect.width,rect.height);return}
   const list=document.querySelector('#results')
   if(!list||list.offsetHeight===0)return
   ctx.globalAlpha=.65
@@ -263,7 +254,7 @@
     const join=!add.hidden&&add.offsetWidth<70
     canvas.style.width=join?(add.offsetLeft+add.offsetWidth-nav.offsetLeft+16)+'px':'calc(100% + 16px)'
     rect=canvas.getBoundingClientRect()
-    if(!rect.width)return
+    if(!rect.width){dirty=true;wake();return}
     width=nav.offsetWidth;cell=(width-8)/4
     dpr=Math.max(2,Math.min(devicePixelRatio,2.5))
     const w=Math.round(rect.width*dpr),h=Math.round(rect.height*dpr)
@@ -277,7 +268,7 @@
     gl.uniform1f(loc.density,dpr)
     gl.uniform1f(loc.night,0)
    }
-   if(dirty||now<redrawUntil||hold){ink.ctx.clearRect(0,0,rect.width,rect.height);ink.upload();paintUnder(bg.ctx,rect);bg.upload();dirty=false}
+   if(dirty||now<redrawUntil||hold){paintIcons(ink.ctx,rect,buttons);ink.upload();paintUnder(bg.ctx,rect);bg.upload();dirty=false}
    gl.uniform1f(loc.x,12+cell*(cursor.x+.5))
    gl.uniform1f(loc.tail,12+cell*(tail.x+.5))
    gl.uniform1f(loc.contact,Math.min(1,Math.max(0,pressure.x)+Math.abs(cursor.v)*.05))
@@ -336,10 +327,19 @@
   nav.addEventListener('pointerup',end)
   nav.addEventListener('pointercancel',end)
   nav.addEventListener('lostpointercapture',end)
+  window.addEventListener('pointerup',end)
+  window.addEventListener('pointercancel',end)
+  window.addEventListener('blur',()=>{
+   if(!hold)return
+   hold=null
+   pressure.goal=merge.goal=0
+   cursor.goal=active
+   refresh(180)
+  })
   add.onpointerdown=e=>{merge.goal=1;pointer(e)}
   add.onpointerup=add.onpointerleave=add.onpointercancel=()=>{merge.goal=0;wake()}
   dock.addEventListener('pointermove',e=>{if(!hold&&!motion.matches)pointer(e)})
-  document.addEventListener('scroll',e=>{if(e.target.id==='results'){redrawUntil=performance.now()+32;wake()}},true)
+  document.addEventListener('scroll',e=>{if(e.target.id==='results'){redrawUntil=performance.now()+160;dirty=true;wake()}},true)
   document.addEventListener('load',e=>{if(e.target.matches?.('#results img'))refresh(100)},true)
   new ResizeObserver(()=>refresh()).observe(dock)
   new ResizeObserver(()=>refresh()).observe(add)

@@ -8,6 +8,8 @@
   <link rel="stylesheet" href="app.css">
   <link rel="stylesheet" href="glass.css">
   <link rel="stylesheet" href="account.css">
+  <link rel="stylesheet" href="assets/motion.css">
+  <script defer src="assets/motion.js"></script>
   <script defer src="assets/optics.js"></script>
   <script defer src="views.js"></script>
   <script defer src="app.js"></script>
@@ -62,7 +64,6 @@
       <button id="help" aria-label="О модели" title="О модели"><span>i</span></button>
       <button id="mark" aria-label="Отметить поломку" title="Отметить поломку" aria-pressed="false"></button>
     </div>
-    <p id="mark-hint" hidden>Коснитесь места поломки на карте лицея</p>
     <div class="tour glass">
       <select id="view" aria-label="Ракурс"><option value="0">Общий вид</option></select>
       <div id="fly" hidden>
@@ -77,10 +78,10 @@
   <footer>
     <nav class="glass switch" aria-label="Разделы">
       <i></i>
-      <button data-page="model"><svg viewBox="0 0 24 24"><path class="map-left" pathLength="1" d="M3 5.2 9 3.2v15.6L3 20.8Z"/><path class="map-mid" pathLength="1" d="M9 3.2 15 5.2v15.6L9 18.8Z"/><path class="map-right" pathLength="1" d="M15 5.2 21 3.2v15.6L15 20.8Z"/></svg>Карта</button>
-      <button data-page="home"><svg viewBox="0 0 24 24"><rect class="note-page" pathLength="1" x="4" y="3" width="16" height="18" rx="3"/><path class="note-line" pathLength="1" d="M8 8h8"/><path class="note-line" pathLength="1" d="M8 12h8"/><path class="note-line" pathLength="1" d="M8 16h5"/></svg>Заявки</button>
+      <button data-page="model"><svg viewBox="0 0 24 24"><path class="map-left" pathLength="1" d="M3 5.2 9 3.2v15.6L3 20.8Z"/><path class="map-mid" pathLength="1" d="M9 3.2 15 5.2v15.6L9 18.8Z"/><path class="map-right" pathLength="1" d="M15 5.2 21 3.2v15.6L15 20.8Z"/></svg><span>Карта</span></button>
+      <button data-page="home"><svg viewBox="0 0 24 24"><rect class="note-page" pathLength="1" x="4" y="3" width="16" height="18" rx="3"/><path class="note-line" pathLength="1" d="M8 8h8"/><path class="note-line" pathLength="1" d="M8 12h8"/><path class="note-line" pathLength="1" d="M8 16h5"/></svg><span>Заявки</span></button>
       <button data-page="mine"><svg viewBox="0 0 24 24"><path class="fav" pathLength="1" d="M5 21V5q0-2 2-2h10q2 0 2 2v16l-7-5z"/></svg><span>Мои</span></button>
-      <button id="avatar" data-page="profile"><svg viewBox="0 0 24 24"><circle class="person-head" pathLength="1" cx="12" cy="8" r="4"/><path class="person-body" pathLength="1" d="M4 21c0-8 16-8 16 0"/></svg>Профиль</button>
+      <button id="avatar" data-page="profile"><svg viewBox="0 0 24 24"><circle class="person-head" pathLength="1" cx="12" cy="8" r="4"/><path class="person-body" pathLength="1" d="M4 21c0-8 16-8 16 0"/></svg><span>Профиль</span></button>
     </nav>
     <button id="add" data-new="" aria-label="Сообщить о поломке"></button>
   </footer>

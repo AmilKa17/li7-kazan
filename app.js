@@ -77,8 +77,7 @@ function ink(el) {
   if (!el || reducedMotion.matches) return
   primeIcons(el)
   el.classList.remove('ink')
-  void el.offsetWidth
-  el.classList.add('ink')
+  requestAnimationFrame(()=>el.classList.add('ink'))
 }
 let glassFrame = 0
 document.addEventListener('pointermove', event => {
@@ -109,7 +108,7 @@ function renderChrome() {
   $('#add').dataset.new = category
   $('#mark').hidden = !user || role > 1
   $('#mark').innerHTML = icon('pin',20)
-  $('nav span').textContent = ['Мои','Мои','Очередь','Работы'][role]
+  $('nav [data-page=mine] span').textContent = ['Мои','Мои','Очередь','Работы'][role]
   document.querySelectorAll('nav button').forEach((el,i)=>{
     if(el.dataset.page === tab){
       const fresh = el.getAttribute('aria-current') !== 'page'
@@ -165,7 +164,7 @@ function results() {
       list.dataset.write='0'
     }
   }
-  window.liquid?.refresh()
+  requestAnimationFrame(()=>window.liquid?.refresh())
   $('#total').textContent = visible.length
 }
 
@@ -200,10 +199,14 @@ function render() {
   $('#results').scrollTop = scroll
 }
 
+const positions={}
 function go(key) {
   if (!user) return
   if (modal.open) closeSheet()
   const order=['model','home','mine','profile']
+  const old=order.indexOf(current), next=order.indexOf(key)
+  const before=new Map([...page.querySelectorAll('.row[data-detail]')].map(e=>[e.dataset.detail,e.getBoundingClientRect()]))
+  if(current!=='model')positions[current]=$('#results')?.scrollTop||0
   const direction=Math.sign(order.indexOf(key)-order.indexOf(current))
   current = key
   search = category = ''
@@ -211,11 +214,23 @@ function go(key) {
   selectedBuilding = -1
   levelFilter = 0
   render()
-  if ($('#results')) $('#results').scrollTop = 0
+  if (key!=='model'&&$('#results')) $('#results').scrollTop = positions[key]||0
   if (key === 'search') $('#query').focus()
-  if (!reducedMotion.matches && key !== 'model') page.animate([
-    {opacity:.78,transform:`translateX(${direction*12}px)`},{opacity:1,transform:'none'}
-  ],{duration:360,easing:'cubic-bezier(.22,1,.36,1)'})
+  const box=$('#results')||page
+  if(!reducedMotion.matches && key!=='model' && old!==next && window.glide){
+    const dir=direction||1
+    const slide=(el,x,y,k=1)=>window.glide(el,{transform:[`translate(${x}px,${y}px) scale(${k})`,'translate(0px,0px) scale(1)']},.49,.045)
+    if(old===3||next===3) slide(page.firstElementChild,dir*box.clientWidth*.22,0,.965)
+    else {
+      Array.from(box.children).forEach((el,i)=>{
+        const r=el.getBoundingClientRect(),a=before.get(el.dataset.detail)
+        if(r.top>innerHeight||r.bottom<0)return
+        if(a&&a.width&&old!==0)slide(el,a.left-r.left,a.top-r.top)
+        else slide(el,dir*(34+Math.min(i,5)*5),12,.97)
+      })
+      slide(page.querySelector("h1"),dir*12,0,.97)
+    }
+  }
   if (key==='model') window.dispatchEvent(new Event('model-open'))
 }
 
@@ -440,7 +455,53 @@ function updateDates(root){
   }
 }
 
+function fly(from,to,reverse=false){
+ if(reducedMotion.matches||!from.animate)return
+ const a=from.getBoundingClientRect()
+ const host=to.closest('dialog')
+ if(host?.getAnimations)host.getAnimations().filter(x=>x.animationName==='open').forEach(x=>x.finish())
+ const b=to.getBoundingClientRect()
+ if(!a.width||!b.width)return
+ if(!HTMLElement.prototype.showPopover){to.animate([{opacity:.4},{opacity:1}],220);return}
+ const ghost=from.cloneNode()
+ ghost.removeAttribute("loading");ghost.removeAttribute('class')
+ ghost.setAttribute('popover','manual')
+ ghost.setAttribute('aria-hidden','true')
+ const box=(r,radius)=>({left:r.left+'px',top:r.top+'px',width:r.width+'px',height:r.height+'px',borderRadius:radius+'px'})
+ Object.assign(ghost.style,{position:'fixed',margin:'0',inset:'auto',border:'none',padding:0,pointerEvents:'none',objectFit:'cover',...box(a,12)})
+ const full=host?.id==='viewer'
+ if(full){
+   const ratio=Math.min(b.width/from.naturalWidth,b.height/from.naturalHeight)
+   const w=from.naturalWidth*ratio,h=from.naturalHeight*ratio
+   b.x+=(b.width-w)/2;b.y+=(b.height-h)/2;b.width=w;b.height=h
+ }
+ document.body.append(ghost);ghost.showPopover();ghost.style.maxHeight="none";ghost.style.maxWidth="none"
+ const start=box(a,12),end=box(b,full?0:12)
+ if(reverse)from.style.visibility='hidden'
+ to.style.opacity='0'
+ const run=ghost.animate([start,end],{duration:reverse?270:340,easing:'cubic-bezier(.22,.74,.18,1)',fill:'forwards'})
+ run.finished.finally(()=>{ghost.remove();to.style.opacity='';from.style.visibility=''})
+}
+let sourceId=null,origin=null,entry=null
+document.addEventListener('click',event=>{
+  const button=event.target.closest('button')
+  if(!button||modal.open)return
+  origin=button.getBoundingClientRect()
+  sourceId=button.dataset.detail||null
+},true)
+function transitionPhoto(reverse){
+  if(!sourceId||reducedMotion.matches)return
+  const thumb=page.querySelector('[data-detail="'+CSS.escape(sourceId)+'"] img')
+  const large=content.querySelector('.large,.compare img')
+  if(!thumb||!large||!thumb.naturalWidth)return
+  const bounds=thumb.getBoundingClientRect()
+  if(bounds.bottom<0||bounds.top>innerHeight)return
+  if(reverse)fly(large,thumb,true)
+  else fly(thumb,large)
+}
 function sheet(title, html) {
+  const opening=!modal.open||modal.classList.contains('leaving')
+  entry?.stop?.()
   if(calendar.open)calendar.close()
   clearTimeout(exitTimer)
   $('#form-error').textContent=''
@@ -453,6 +514,17 @@ function sheet(title, html) {
   bindFolds(content)
   if (!modal.open) modal.showModal()
   content.scrollTop = 0
+  if(opening&&!reducedMotion.matches&&origin?.width&&window.glide){
+    modal.getAnimations().filter(a=>a.animationName==='enter').forEach(a=>a.finish())
+    const b=modal.getBoundingClientRect(),a=origin
+    if(sourceId&&content.querySelector('.large,.compare')){
+      transitionPhoto(false)
+      entry=window.glide(modal,{transform:['translateY(25px) scale(.96)','none']},.4,.02)
+    }else{
+      const dx=a.left+a.width/2-b.left-b.width/2,dy=a.top+a.height/2-b.top-b.height/2
+      entry=window.glide(modal,{transform:[`translate(${dx}px,${dy}px) scale(${Math.max(.16,a.width/b.width)},${Math.max(.1,a.height/b.height)})`,'translate(0px,0px) scale(1,1)'],borderRadius:['78px','28px']},.4,.02)
+    }
+  }
 }
 function bindFolds(root=document){
   for(const details of root.querySelectorAll('details.fold')){
@@ -495,6 +567,9 @@ function bindFolds(root=document){
 }
 function closeSheet() {
   if(calendar.open)calendar.close()
+  if(!modal.open||modal.classList.contains('leaving'))return
+  transitionPhoto(true)
+  sourceId=null;origin=null
   modal.classList.add('leaving')
   modal.style.removeProperty('transform')
   exitTimer = setTimeout(() => {
@@ -674,7 +749,12 @@ for(const bar of document.querySelectorAll('.switch')){
   if(bar.matches('nav')&&window.liquid)continue
   const lens=bar.querySelector('i')
   const buttons=[...bar.querySelectorAll('button')]
-  let gesture=null,blockClick=false
+  let gesture=null,blockClick=false,blockTimer=0
+  const releaseClick=()=>{
+    blockClick=true
+    clearTimeout(blockTimer)
+    blockTimer=setTimeout(()=>blockClick=false,420)
+  }
   function track(x){
     const {start,width}=gesture
     const slot=Math.max(0,Math.min(buttons.length-1,(x-start)/width-.5))
@@ -696,9 +776,9 @@ for(const bar of document.querySelectorAll('.switch')){
     lens.style.removeProperty('--shine')
     buttons.forEach(button=>button.classList.remove('preview'))
     if(moved&&commit){
-      blockClick=true
+      releaseClick()
       const target=buttons[index]
-      if(!target.matches('[aria-current=page],[aria-pressed=true]'))target.click()
+      if(target&&!target.matches('[aria-current=page],[aria-pressed=true]'))target.click()
     }
   }
   bar.addEventListener('pointerdown',event=>{
@@ -720,6 +800,14 @@ for(const bar of document.querySelectorAll('.switch')){
   bar.addEventListener('pointerup',event=>finish(event,true))
   bar.addEventListener('pointercancel',event=>finish(event,false))
   bar.addEventListener('lostpointercapture',event=>finish(event,false))
+  window.addEventListener('pointerup',event=>finish(event,true))
+  window.addEventListener('pointercancel',event=>finish(event,false))
+  window.addEventListener('blur',()=>{
+    if(!gesture)return
+    gesture=null
+    bar.classList.remove('tracking')
+    bar.style.removeProperty('--drag-slot')
+  })
   bar.addEventListener('click',event=>{
     // A touch release can dispatch an extra click on the original captured tab.
     if(blockClick&&event.isTrusted&&event.detail!==0){

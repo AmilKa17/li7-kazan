@@ -30,7 +30,13 @@ export function store(directory) {
     CREATE TABLE IF NOT EXISTS users(
       id INTEGER PRIMARY KEY, login TEXT UNIQUE NOT NULL, name TEXT NOT NULL, hash TEXT NOT NULL,
       role INTEGER NOT NULL CHECK(role BETWEEN 0 AND 3), enabled INTEGER NOT NULL DEFAULT 1,
-      job TEXT DEFAULT '', cats TEXT DEFAULT '[]', zones TEXT DEFAULT '[]', level INTEGER DEFAULT 0
+      job TEXT DEFAULT '', cats TEXT DEFAULT '[]', zones TEXT DEFAULT '[]', level INTEGER DEFAULT 0,
+      email TEXT NOT NULL DEFAULT '', email_verified INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE TABLE IF NOT EXISTS mail_pending(
+      sid TEXT PRIMARY KEY, user INTEGER NOT NULL REFERENCES users, email TEXT NOT NULL DEFAULT '',
+      code_hash TEXT NOT NULL DEFAULT '', attempts INTEGER NOT NULL DEFAULT 0,
+      sent INTEGER NOT NULL DEFAULT 0, expires INTEGER NOT NULL
     );
     CREATE TABLE IF NOT EXISTS sessions(
       sid TEXT PRIMARY KEY, user INTEGER REFERENCES users, expires INTEGER NOT NULL
@@ -67,6 +73,15 @@ export function store(directory) {
   for(const col of ['mx','my','mz']){
     if(!ticketCols.includes(col)) db.exec(`ALTER TABLE tickets ADD COLUMN ${col} REAL`)
   }
+  const userCols=db.prepare('PRAGMA table_info(users)').all().map(col=>col.name)
+  if(!userCols.includes('email')) db.exec(`ALTER TABLE users ADD COLUMN email TEXT NOT NULL DEFAULT ''`)
+  if(!userCols.includes('email_verified')) db.exec(`ALTER TABLE users ADD COLUMN email_verified INTEGER NOT NULL DEFAULT 0`)
+  db.exec(`CREATE TABLE IF NOT EXISTS mail_pending(
+    sid TEXT PRIMARY KEY, user INTEGER NOT NULL REFERENCES users, email TEXT NOT NULL DEFAULT '',
+    code_hash TEXT NOT NULL DEFAULT '', attempts INTEGER NOT NULL DEFAULT 0,
+    sent INTEGER NOT NULL DEFAULT 0, expires INTEGER NOT NULL
+  )`)
+  db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS users_email ON users(email) WHERE email<>''`)
   return {
     run:(sql,...args)=>db.prepare(sql).run(...args),
     one:(sql,...args)=>db.prepare(sql).get(...args),
