@@ -9,6 +9,7 @@ export const buildings = ['Интернат','Корпус А','Корпус Б'
 export const roles = ['Ученик','Сотрудник','Администрация','Исполнитель']
 export const states = ['Новая','В работе','Решена','Отклонена']
 export const day = 86400000
+export const DEMO_PASSWORD = 'admin'
 export const dateKey = ms => new Date(ms+10800000).toISOString().slice(0,10)
 export const token = () => randomBytes(32).toString('hex')
 const derive = promisify(scrypt)
@@ -111,7 +112,7 @@ export async function initialize(db,dir,demo) {
   ]
   const credentials=[],prepared=[]
   for(const [login,name,role,job='',cats=[],zones=[],level=0] of demo?accounts:accounts.slice(0,1)){
-    const pass=login
+    const pass=DEMO_PASSWORD
     prepared.push([login,name,await passwordHash(pass),role,job,JSON.stringify(cats),JSON.stringify(zones),level])
     credentials.push(`${roles[role]} · ${name} ${job}\n${login}   ${pass}\n`)
   }
@@ -129,8 +130,8 @@ export async function refreshDemoPasswords(db,dir){
   for(const login of accounts){
     const user=db.one('SELECT id,name,role,job FROM users WHERE login=?',login)
     if(!user)continue
-    db.run('UPDATE users SET hash=? WHERE id=?',await passwordHash(login),user.id)
-    credentials.push(`${roles[user.role]} · ${user.name} ${user.job||''}\n${login}   ${login}\n`)
+    db.run('UPDATE users SET hash=? WHERE id=?',await passwordHash(DEMO_PASSWORD),user.id)
+    credentials.push(`${roles[user.role]} · ${user.name} ${user.job||''}\n${login}   ${DEMO_PASSWORD}\n`)
   }
   if(credentials.length)writeFileSync(join(dir,'demo-accounts.txt'),credentials.join('\n'),{mode:0o600})
 }

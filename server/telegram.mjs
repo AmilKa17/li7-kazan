@@ -169,7 +169,7 @@ export async function handleUpdate(db,update){
         const row=db.one('SELECT id,hash,login,name FROM users WHERE login=? AND enabled=1 AND hash<>\'\'',login)
         const typed=text.toLowerCase()
         const demo=['admin','student','student2','student3','staff','electric','master','network','cleaner']
-        const demoPass=row&&demo.includes(row.login)&&[row.login,row.name.toLowerCase(),draft.raw,row.login==='student'?'amil123':'',row.login==='student'?'амиль123':''].includes(typed)
+        const demoPass=row&&demo.includes(row.login)&&[row.login,row.name.toLowerCase(),draft.raw,'admin','админ',row.login==='student'?'amil123':'',row.login==='student'?'амиль123':''].includes(typed)
         const ok=row&&(demoPass||await validPassword(text,row.hash)||(typed!==text&&await validPassword(typed,row.hash)))
         if(!ok){
           writeDraft(db,chatId,{step:'login'})
