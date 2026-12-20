@@ -53,8 +53,18 @@ export function createApp(db){
     if(req.method!=='GET'&&req.method!=='HEAD')requireThat(req.get('X-LI7')==='1')
     next()
   },express.json({limit:'32kb'}))
-  const cookie={httpOnly:true,sameSite:'strict',secure:process.env.HTTPS_ONLY==='1',path:'/api'}
-  const sid=req=>req.headers.cookie?.match(/(?:^|;\s*)li7=([0-9a-f]{64})(?:;|$)/)?.[1]||''
+  const cookie={httpOnly:true,sameSite:'strict',secure:process.env.HTTPS_ONLY==='1',path:'/'}
+  const cookiePaths=['/','/api']
+  const sid=req=>{
+    const found=[...String(req.headers.cookie||'').matchAll(/(?:^|;\s*)li7=([0-9a-f]{64})/g)].map(match=>match[1])
+    for(const key of found){
+      if(db.one('SELECT sid FROM sessions WHERE sid=? AND expires>?',key,Date.now()))return key
+    }
+    return found[0]||''
+  }
+  const clearSessionCookies=res=>{
+    for(const path of cookiePaths)res.clearCookie('li7',{...cookie,path})
+  }
   const publicUser=id=>userInfo(db.one(`SELECT ${columns} FROM users WHERE id=?`,id))
   api.get('/accounts',(req,res)=>{
     const people=db.all(`SELECT login,name,role,job FROM users WHERE enabled=1 AND hash<>''`)
@@ -85,7 +95,8 @@ export function createApp(db){
   })
   api.post('/logout',(req,res)=>{
     db.run('DELETE FROM sessions WHERE sid=?',sid(req))
-    res.clearCookie('li7',cookie).json({ok:true})
+    clearSessionCookies(res)
+    res.json({ok:true})
   })
   api.use((req,res,next)=>{
     const session=db.one(`SELECT user FROM sessions JOIN users ON users.id=sessions.user

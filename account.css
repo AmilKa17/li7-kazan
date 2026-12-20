@@ -9,7 +9,7 @@ body { background:white }
 .guest h1 { margin-top:auto;font-size:clamp(30px,3vw,40px) }
 .guest .profiles p { line-height:1.55;font-size:15px;margin:12px 0 0 }
 .guest #auth { margin-bottom:auto }
-#auth input { min-height:52px;padding-inline:16px;background:#f4f4f2 }
+#auth input { min-height:52px;padding-inline:16px;background:#f4f4f2;border-radius:16px;width:100% }
 #auth .choice-trigger { width:100%;min-height:52px;margin-top:6px;padding:9px 16px;background:#f4f4f2;border-radius:16px }
 #auth label { margin-bottom:17px }
 #auth-error:empty { display:none }

@@ -160,7 +160,7 @@ async function api(path,body,method=body?'POST':'GET'){
     headers['Content-Type']='application/json'
     body=JSON.stringify(body)
   }
-  const response=await fetch('/api'+path,{method,headers,body,cache:'no-store'})
+  const response=await fetch('/api'+path,{method,headers,body,cache:'no-store',credentials:'same-origin'})
   if(response.status===401&&user) signOut()
   if(!response.headers.get('Content-Type')?.includes('application/json'))throw Error('Нужен сервер ЛИ7. Запустите npm start.')
   const data=await response.json()
@@ -194,7 +194,9 @@ function login(){
     <h1>Вход в ЛИ7 Казань</h1>
     <p>Сообщите о поломке в лицее-интернате №7 и следите за ремонтом. Аккаунт ученика выдает администрация.</p>
     <form id="auth" data-mode="login">
-      <label>Имя<select name="login" required autocomplete="username"><option value="" disabled selected>Выберите имя</option></select></label>
+      <label>Логин<input name="login" list="login-accounts" placeholder="admin" required minlength="3" maxlength="40" autocomplete="username" autocapitalize="none" spellcheck="false"></label>
+      <datalist id="login-accounts"></datalist>
+      <label>Аккаунт<select id="login-pick" aria-label="Аккаунт"><option value="" selected>Выберите имя</option></select></label>
       <div class="password-field"><label for="pass">Пароль</label><input id="pass" name="password" type="password" placeholder="Введите пароль" minlength="4" maxlength="128" autocomplete="current-password" required>
       <button id="reveal" type="button" aria-label="Показать пароль" aria-pressed="false">${icon('eye',21)}</button></div>
       <p id="auth-error" role="alert"></p>
@@ -205,19 +207,26 @@ function login(){
     $('#pass').type=visible?'text':'password'
     $('#reveal').setAttribute('aria-pressed',visible)
   }
+  $('#login-pick').onchange=()=>{
+    const login=$('#auth [name=login]')
+    if($('#login-pick').value)login.value=$('#login-pick').value
+  }
   fillLoginNames()
 }
 async function fillLoginNames(){
-  const select=$('#auth [name=login]')
-  if(!select)return
+  const list=$('#login-accounts')
+  const pick=$('#login-pick')
+  if(!list||!pick)return
   try{
     const people=await api('/accounts')
-    if(!select.isConnected)return
-    select.replaceChildren(new Option('Выберите имя','',true,true))
-    select.options[0].disabled=true
+    if(!pick.isConnected)return
+    list.replaceChildren()
+    pick.replaceChildren(new Option('Выберите имя',''))
     for(const person of people){
       const role=person.job||roles[person.role]||''
-      select.add(new Option(role?`${person.name} · ${role}`:person.name,person.login))
+      const label=role?`${person.name} · ${role}`:person.name
+      list.append(new Option(label,person.login))
+      pick.add(new Option(label,person.login))
     }
     updateChoices($('#auth'))
   }catch(e){showError(e)}
