@@ -47,15 +47,15 @@ nav:not(.live) button[aria-current]{color:#0566db}
 @keyframes rotateWait{to{transform:rotate(360deg)}}
 @media(min-width:761px){
   #scene,.model-ui{transition:none}
-  body[data-tab=model] main,main{transition:transform .35s var(--ease),opacity .23s}
+  body[data-tab=model] main,main{transition:transform .24s var(--ease),opacity .18s}
   body:not([data-tab=model]) main{background:inherit}
 }
 @media(max-width:760px){
-  #scene,body[data-tab=model] #scene{transform:none;transition:visibility 0s .27s,opacity .27s var(--ease)}
+  #scene,body[data-tab=model] #scene{transform:none;transition:visibility 0s .18s,opacity .18s var(--ease)}
   body[data-tab=model] #scene{transition-delay:0s}
-  main,body[data-tab=model] main{transition:transform .32s var(--ease),opacity .22s}
+  main,body[data-tab=model] main{transition:transform .22s var(--ease),opacity .16s}
   body[data-tab=model] main{transform:translateX(-22px);visibility:hidden}
-  .model-ui,body[data-tab=model] .model-ui{transition:opacity .27s var(--ease)}
+  .model-ui,body[data-tab=model] .model-ui{transition:opacity .18s var(--ease)}
 }
 @media(max-width:370px){.heading h1{font-size:20px}.heading .filter{font-size:12px}.chips button{padding-inline:10px;font-size:12px}}
 @media(prefers-reduced-motion:no-preference){

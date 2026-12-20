@@ -626,7 +626,7 @@ async function startModel(){
   for(const el of document.querySelectorAll('[data-level]')){
     el.onclick=()=>{
       const n=+el.dataset.level
-      if(!loaded||n===floor&&n&&!inside||!n&&motion&&!floor)return
+      if(!loaded||n===floor&&n&&!inside)return
       if(n===0)allFloors();else choose(n)
     }
   }
@@ -704,7 +704,7 @@ async function startModel(){
     last=now
     if(!frameVisible()){keys.clear();requestAnimationFrame(tick);return}
     if(motion){
-      const t=Math.max(0,Math.min(1,(now-motion.time)/650)),k=1-(1-t)**4
+      const t=Math.max(0,Math.min(1,(now-motion.time)/420)),k=1-(1-t)**4
       amount=t===1?motion.goal:motion.a+(motion.goal-motion.a)*k
       for(const n of [1,2]){
         for(const key of ['lift','height','span']){
@@ -718,7 +718,7 @@ async function startModel(){
     }
     if(transition){
       const {before,after,start}=transition
-      const factor=Math.min(1,Math.max(0,(now-start)/(inside?820:650)))
+      const factor=Math.min(1,Math.max(0,(now-start)/(inside?560:420)))
       const k=!inside?1-(1-factor)**4:factor<.5?4*factor*factor*factor:1-Math.pow(-2*factor+2,3)/2
       camera.position.lerpVectors(before.position,after.position,k)
       camera.quaternion.slerpQuaternions(before.quaternion,after.quaternion,k)

@@ -11,7 +11,7 @@ header button { pointer-events:auto }
 .brand small { font-weight:590; font-size:12px; display:block; margin-top:6px; letter-spacing:-.025em }
 #bell,#search,.close { width:44px; height:44px; border-radius:50%; position:relative; flex-shrink:0 }
 #bell.unread:after { content:""; position:absolute; width:7px; height:7px; background:#ff453a; top:8px; right:9px; border:1px solid white; border-radius:50% }
-main { position:fixed; inset:var(--bar) auto 0 0; width:var(--side); z-index:1; transition:transform .58s var(--ease),opacity .42s var(--ease); transform-origin:bottom left }
+main { position:fixed; inset:var(--bar) auto 0 0; width:var(--side); z-index:1; transition:transform .28s var(--ease),opacity .2s var(--ease); transform-origin:bottom left }
 #page { height:100%; display:flex; flex-direction:column }
 .panel-top { padding:8px var(--pad) 5px }
 h1 { font-size:clamp(24px,2.2vw,29px); font-weight:800 }
@@ -50,7 +50,7 @@ dialog .close { position:absolute; width:38px; height:38px; background:#ededf2 }
   box-shadow:0 8px 28px #1a1a1a18,0 1px 4px #1a1a1a12,inset 0 1px 1px #fff,inset 0 -1px 2px #e6d48a55;
 }
 dialog { background:linear-gradient(145deg,#fffffff2,#fff8e4ea) }
-footer { width:var(--side); position:fixed; display:flex; gap:10px; z-index:4; bottom:var(--safe); left:0; padding:0 12px; align-items:center; transition:left .6s var(--spring),transform .6s var(--spring) }
+footer { width:var(--side); position:fixed; display:flex; gap:10px; z-index:4; bottom:var(--safe); left:0; padding:0 12px; align-items:center; transition:left .32s var(--spring),transform .32s var(--spring) }
 footer:before { content:""; position:absolute; inset:-20px 0 calc(-1 * var(--safe)); background:linear-gradient(transparent,#f7f7f5 88%); z-index:-1; pointer-events:none }
 .switch { display:flex; position:relative; padding:4px; isolation:isolate; border-radius:38px; --count:4; --slot:0 }
 .switch,.switch button { touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none }
@@ -78,7 +78,7 @@ nav [aria-current],.model-ui [aria-pressed=true] { color:#1a1a1a }
 nav svg,.controls svg { width:23px; height:23px; fill:none; stroke:currentColor; stroke-width:1.85; stroke-linecap:round; stroke-linejoin:round }
 #add { width:60px; height:60px; flex:none; border-radius:50%; color:#1a1a1a; background:linear-gradient(145deg,#ffe56a,#ffdd2d 66%); box-shadow:inset 1px 1px 3px #ffffffaa,0 5px 15px #c9a40040 }
 #add svg { stroke-width:1.6 }
-#scene,.model-ui { position:fixed; inset:0 0 0 var(--side); transition:left .58s var(--ease) }
+#scene,.model-ui { position:fixed; inset:0 0 0 var(--side); transition:left .28s var(--ease) }
 #scene { background:radial-gradient(ellipse at 37% 20%,#fbfaf4,#e6e2d4); overflow:hidden }
 #scene canvas { display:block; width:100%; height:100%; touch-action:none; cursor:grab }
 #scene canvas:active { cursor:grabbing }
@@ -109,8 +109,8 @@ body[data-tab=model] .brand small { font-size:10px; margin-top:3px }
 }
 @media (max-width:760px) {
   :root { --side:100%; --bar:calc(72px + var(--top)) }
-  #scene,.model-ui { inset:0; transition:opacity .56s var(--ease),visibility 0s linear .56s; visibility:hidden; opacity:0 }
-  body[data-tab=model] :is(#scene,.model-ui) { opacity:1; visibility:visible; transition:opacity .56s var(--ease),visibility 0s }
+  #scene,.model-ui { inset:0; transition:opacity .22s var(--ease),visibility 0s linear .22s; visibility:hidden; opacity:0 }
+  body[data-tab=model] :is(#scene,.model-ui) { opacity:1; visibility:visible; transition:opacity .22s var(--ease),visibility 0s }
   #floors { top:calc(83px + var(--top)) }
   .brand small { font-size:11px }
   .row { padding:12px 0; gap:12px }

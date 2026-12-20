@@ -219,7 +219,7 @@ function revealList(direction,tab=false){
     const x=(direction||1)*(tab?26:16)
     node.animate([{transform:'translate3d('+x+'px,4px,0)',opacity:.46},
                   {transform:'translate3d(0,0,0)',opacity:1}],
-      {duration:tab?350:275,delay:Math.min(i,6)*13,easing:'cubic-bezier(.18,.79,.22,1)',fill:'backwards'})
+      {duration:tab?240:200,delay:Math.min(i,6)*8,easing:'cubic-bezier(.18,.79,.22,1)',fill:'backwards'})
   }
 }
 function go(key) {

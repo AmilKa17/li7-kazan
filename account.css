@@ -306,8 +306,8 @@ nav button.ink[data-page=profile] .person-body { animation-delay:.16s }
 @keyframes fav-empty { from { fill-opacity:1 } to { fill-opacity:0 } }
 @keyframes spin-axis { from { transform:rotate(0deg) } to { transform:rotate(360deg) } }
 @media(max-width:760px){
-  #scene { transform:scale(.22); transform-origin:18% 100%; transition:opacity .56s var(--ease),transform .56s var(--spring),visibility 0s linear .56s }
-  body[data-tab=model] #scene { transform:none; transition:opacity .56s var(--ease),transform .56s var(--spring),visibility 0s }
+  #scene { transform:scale(.22); transform-origin:18% 100%; transition:opacity .22s var(--ease),transform .22s var(--spring),visibility 0s linear .22s }
+  body[data-tab=model] #scene { transform:none; transition:opacity .22s var(--ease),transform .22s var(--spring),visibility 0s }
 }
 @media(prefers-reduced-motion:reduce){
   button:active:not(:disabled),.photo-actions label:active,.primary:active:not(.support[aria-pressed=true]),#add:active { transform:none }
