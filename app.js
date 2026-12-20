@@ -23,7 +23,6 @@ const icons = {
   up: '<path d="m5 14 7-7 7 7"/>',
   arrow: '<path d="M4 12h16m-7-7 7 7-7 7"/>',
   check: '<path d="m4 13 5 5L20 6"/>',
-  calendar: '<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M8 3v4M16 3v4M3 10h18"/>',
   heart: '<path d="M12 21C-8 8 7-2 12 7c5-9 20 1 0 14Z"/>',
   pin: '<path d="M19 10q0 5-7 12-7-7-7-12a7 7 0 0 1 14 0Z"/><circle cx="12" cy="10" r="2.3"/>',
 }
@@ -77,7 +76,8 @@ function ink(el) {
   if (!el || reducedMotion.matches) return
   primeIcons(el)
   el.classList.remove('ink')
-  requestAnimationFrame(()=>el.classList.add('ink'))
+  void el.offsetWidth
+  el.classList.add('ink')
 }
 let glassFrame = 0
 document.addEventListener('pointermove', event => {
@@ -92,7 +92,7 @@ document.addEventListener('pointermove', event => {
 }, {passive:true})
 document.addEventListener('click', event => {
   const button = event.target.closest('button')
-  if (button && !button.closest('#cut,#top,#reset,#help')) ink(button)
+  if (button && !button.closest('#top,#reset,#help') && !(button.closest('nav')&&button.dataset.page!==current)) ink(button)
 }, true)
 
 function renderChrome() {
@@ -138,7 +138,7 @@ function row(t) {
   return `<button class="row" data-detail="${t.id}">
     <img loading="lazy" src="${photo(t)}" alt=""><span><b>${text(t.title)}</b><small>${text(locationName(t))}</small>
     ${role===3&&t.deadline?`<small class="${t.state<2&&t.deadline<today?'late':''}">До ${humanDay(t.deadline)}</small>`:''}
-    <span class="meta">${statusText(t)}${t.review?.problem?'<small class="late">Проверить</small>':role===2&&!t.worker&&t.state===0?'<small>Назначить</small>':''}<span class="votes"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="9" cy="7" r="4"/><path d="M2 21c0-10 14-10 14 0M16 3q7 4 0 8M17 14q5 1 5 7"/></svg> ${t.votes}</span></span></span>${icon('right',17)}</button>`
+    <span class="meta">${statusText(t)}${t.state===2&&t.own&&!t.review?'<small>Оценить</small>':t.review?.problem?'<small class="late">Проверить</small>':role===2&&!t.worker&&t.state===0?'<small>Назначить</small>':''}<span class="votes"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="9" cy="7" r="4"/><path d="M2 21c0-10 14-10 14 0M16 3q7 4 0 8M17 14q5 1 5 7"/></svg> ${t.votes}</span></span></span>${icon('right',17)}</button>`
 }
 function rows(list) {
   return list.length ? list.map(row).join('') : `<p class="empty">${emptyList()}</p>`
@@ -157,14 +157,9 @@ function results() {
   if(list.source!==markup){
     list.innerHTML=markup
     list.source=markup
-    if(list.dataset.write==='1'){
-      list.classList.remove('write')
-      void list.offsetWidth
-      list.classList.add('write')
-      list.dataset.write='0'
-    }
+
   }
-  requestAnimationFrame(()=>window.liquid?.refresh())
+  window.liquid?.refresh()
   $('#total').textContent = visible.length
 }
 
@@ -194,43 +189,54 @@ function render() {
     ${current === 'search' ? `<label class="search">${icon('search',20)}<input id="query" type="search" value="${text(search)}" placeholder="Холл, столовая, класс или номер" aria-label="Поиск по заявкам лицея"></label>` : ''}
     <div class="chips" role="group" aria-label="Статус заявки">${quick.map(key=>`<button data-status="${key}" aria-pressed="${statusFilter===key}">${filters[key]}</button>`).join('')}</div>
     </div><section id="results" aria-label="Список заявок"></section>`
-  $('#results').dataset.write='1'
+  alignStatus(false)
   results()
   $('#results').scrollTop = scroll
 }
 
-const positions={}
+function alignStatus(animate){
+  const button=page.querySelector('.chips [aria-pressed=true]')
+  if(!button)return
+  const bar=button.parentNode
+  let lens=bar.querySelector('i')
+  if(!lens){
+    lens=document.createElement('i')
+    lens.setAttribute('aria-hidden','true')
+    bar.prepend(lens)
+  }
+  lens.classList.toggle('sliding',animate&&!reducedMotion.matches)
+  lens.style.width=button.offsetWidth+'px'
+  lens.style.transform='translate3d('+button.offsetLeft+'px,0,0)'
+  if(button.offsetLeft<bar.scrollLeft+8||button.offsetLeft+button.offsetWidth>bar.scrollLeft+bar.clientWidth-8)
+    bar.scrollTo({left:button.offsetLeft-(bar.clientWidth-button.offsetWidth)/2,behavior:animate&&!reducedMotion.matches?'smooth':'instant'})
+}
+window.addEventListener('resize',()=>alignStatus(false))
+document.fonts.ready.then(()=>alignStatus(false))
+function revealList(direction,tab=false){
+  if(reducedMotion.matches)return
+  const items=page.querySelectorAll(tab?'.heading,.profiles,#results>.row,#results>.empty':'#results>.row,#results>.empty')
+  for(const [i,node] of Array.from(items).slice(0,14).entries()){
+    const x=(direction||1)*(tab?26:16)
+    node.animate([{transform:'translate3d('+x+'px,4px,0)',opacity:.46},
+                  {transform:'translate3d(0,0,0)',opacity:1}],
+      {duration:tab?350:275,delay:Math.min(i,6)*13,easing:'cubic-bezier(.18,.79,.22,1)',fill:'backwards'})
+  }
+}
 function go(key) {
   if (!user) return
   if (modal.open) closeSheet()
   const order=['model','home','mine','profile']
-  const old=order.indexOf(current), next=order.indexOf(key)
-  const before=new Map([...page.querySelectorAll('.row[data-detail]')].map(e=>[e.dataset.detail,e.getBoundingClientRect()]))
-  if(current!=='model')positions[current]=$('#results')?.scrollTop||0
   const direction=Math.sign(order.indexOf(key)-order.indexOf(current))
+  if(current!==key)window.dispatchEvent(new Event("route-change"))
   current = key
   search = category = ''
   statusFilter = key==='home' ? 'active' : 'all'
   selectedBuilding = -1
   levelFilter = 0
   render()
-  if (key!=='model'&&$('#results')) $('#results').scrollTop = positions[key]||0
+  if ($('#results')) $('#results').scrollTop = 0
   if (key === 'search') $('#query').focus()
-  const box=$('#results')||page
-  if(!reducedMotion.matches && key!=='model' && old!==next && window.glide){
-    const dir=direction||1
-    const slide=(el,x,y,k=1)=>window.glide(el,{transform:[`translate(${x}px,${y}px) scale(${k})`,'translate(0px,0px) scale(1)']},.49,.045)
-    if(old===3||next===3) slide(page.firstElementChild,dir*box.clientWidth*.22,0,.965)
-    else {
-      Array.from(box.children).forEach((el,i)=>{
-        const r=el.getBoundingClientRect(),a=before.get(el.dataset.detail)
-        if(r.top>innerHeight||r.bottom<0)return
-        if(a&&a.width&&old!==0)slide(el,a.left-r.left,a.top-r.top)
-        else slide(el,dir*(34+Math.min(i,5)*5),12,.97)
-      })
-      slide(page.querySelector("h1"),dir*12,0,.97)
-    }
-  }
+  if(key!=='model')revealList(direction,true)
   if (key==='model') window.dispatchEvent(new Event('model-open'))
 }
 
@@ -328,133 +334,6 @@ choices.onkeydown=e=>{
   items[(next+items.length)%items.length]?.focus()
 }
 
-const calendar=$('#calendar')
-const calDays=$('#calendar .cal-days')
-const calMonths=['Январь','Февраль','Март','Апрель','Май','Июнь','Июль','Август','Сентябрь','Октябрь','Ноябрь','Декабрь']
-const calWeek=['Пн','Вт','Ср','Чт','Пт','Сб','Вс']
-let dateSource=null, calMonth='', calendarExit
-$('#calendar .cal-week').innerHTML=calWeek.map(day=>`<span>${day}</span>`).join('')
-$('#cal-prev').innerHTML=icon('back',18)
-$('#cal-next').innerHTML=icon('right',18)
-$('#cal-close').innerHTML=icon('close',18)
-const dayLabel=iso=>iso?iso.split('-').reverse().join('.'):''
-const monthKey=(year,month)=>`${year}-${String(month).padStart(2,'0')}`
-const shiftMonth=(key,step)=>{
-  const [year,month]=key.split('-').map(Number)
-  const date=new Date(Date.UTC(year,month-1+step,1))
-  return monthKey(date.getUTCFullYear(),date.getUTCMonth()+1)
-}
-const daysInMonth=(year,month)=>new Date(Date.UTC(year,month,0)).getUTCDate()
-const mondayIndex=(year,month,day)=>(new Date(Date.UTC(year,month-1,day)).getUTCDay()+6)%7
-function closeCalendar(){
-  if(!calendar.open||calendar.classList.contains('leaving'))return
-  if(reducedMotion.matches)return calendar.close()
-  calendar.classList.add('leaving')
-  clearTimeout(calendarExit)
-  calendarExit=setTimeout(()=>{
-    calendar.close()
-    calendar.classList.remove('leaving')
-  },360)
-}
-$('#cal-close').onclick=()=>closeCalendar()
-calendar.addEventListener('close',()=>{
-  clearTimeout(calendarExit)
-  calendar.classList.remove('leaving')
-  dateSource?.trigger.setAttribute('aria-expanded','false')
-  dateSource=null
-})
-calendar.onclick=event=>{
-  if(event.target!==calendar)return
-  const rect=calendar.getBoundingClientRect()
-  if(event.clientX<rect.left||event.clientX>rect.right||event.clientY<rect.top||event.clientY>rect.bottom)closeCalendar()
-}
-function monthAllowed(key,input){
-  const start=`${key}-01`
-  const end=`${key}-${String(daysInMonth(...key.split('-').map(Number))).padStart(2,'0')}`
-  if(input.min&&end<input.min)return false
-  if(input.max&&start>input.max)return false
-  return true
-}
-function renderCalendar(){
-  if(!dateSource)return
-  const input=dateSource
-  const [year,month]=calMonth.split('-').map(Number)
-  $('#calendar-title').textContent=`${calMonths[month-1]} ${year}`
-  $('#cal-prev').disabled=!monthAllowed(shiftMonth(calMonth,-1),input)
-  $('#cal-next').disabled=!monthAllowed(shiftMonth(calMonth,1),input)
-  const cells=[]
-  for(let i=0;i<mondayIndex(year,month,1);i++)cells.push('<span></span>')
-  for(let day=1;day<=daysInMonth(year,month);day++){
-    const iso=`${calMonth}-${String(day).padStart(2,'0')}`
-    const blocked=(input.min&&iso<input.min)||(input.max&&iso>input.max)
-    const selected=input.value===iso
-    cells.push(`<button type="button" data-day="${iso}" ${blocked?'disabled':''} ${selected?'aria-pressed="true"':''} class="${iso===today?'is-today':''}">${day}</button>`)
-  }
-  calDays.innerHTML=cells.join('')
-}
-function openCalendar(input){
-  if(input.disabled||calendar.open)return
-  dateSource=input
-  input.trigger.setAttribute('aria-expanded','true')
-  calMonth=(input.value||input.min||today||new Date().toISOString().slice(0,10)).slice(0,7)
-  if(!monthAllowed(calMonth,input))calMonth=(input.min||today).slice(0,7)
-  renderCalendar()
-  calendar.showModal()
-  const active=calDays.querySelector('[aria-pressed=true],button:not([disabled])')
-  active?.focus({preventScroll:true})
-}
-$('#cal-prev').onclick=()=>{
-  calMonth=shiftMonth(calMonth,-1)
-  renderCalendar()
-}
-$('#cal-next').onclick=()=>{
-  calMonth=shiftMonth(calMonth,1)
-  renderCalendar()
-}
-calDays.onclick=event=>{
-  const button=event.target.closest('button[data-day]')
-  if(!button||button.disabled||!dateSource)return
-  dateSource.value=button.dataset.day
-  dateSource.dispatchEvent(new Event('input',{bubbles:true}))
-  dateSource.dispatchEvent(new Event('change',{bubbles:true}))
-  updateDates(dateSource.form||dateSource.parentElement)
-  closeCalendar()
-}
-function updateDates(root){
-  for(const input of root.querySelectorAll('input[type=date]')){
-    if(!input.trigger){
-      const trigger=document.createElement('button')
-      trigger.type='button'
-      trigger.className='choice-trigger date-trigger'
-      trigger.setAttribute('aria-haspopup','dialog')
-      trigger.setAttribute('aria-controls','calendar')
-      trigger.setAttribute('aria-expanded','false')
-      input.caption=input.closest('label')?.firstChild.textContent.trim()||'Дата'
-      input.trigger=trigger
-      input.classList.add('date-value')
-      input.hidden=true
-      input.setAttribute('aria-hidden','true')
-      input.tabIndex=-1
-      input.before(trigger)
-      trigger.onclick=()=>openCalendar(input)
-      input.closest('label')?.addEventListener('click',event=>{
-        if(event.target.closest('.date-trigger'))return
-        event.preventDefault()
-        openCalendar(input)
-      })
-      input.oninvalid=e=>{
-        e.preventDefault()
-        input.trigger.focus({preventScroll:true})
-        if(!calendar.open&&input.form?.querySelector('input:invalid,select:invalid,textarea:invalid')===input)openCalendar(input)
-      }
-    }
-    const label=dayLabel(input.value)||'Выберите дату'
-    input.trigger.disabled=input.disabled
-    input.trigger.setAttribute('aria-label',`${input.caption}: ${label}`)
-    input.trigger.innerHTML=`<span>${text(label)}</span>${icon('calendar',18)}`
-  }
-}
-
 function fly(from,to,reverse=false){
  if(reducedMotion.matches||!from.animate)return
  const a=from.getBoundingClientRect()
@@ -463,6 +342,7 @@ function fly(from,to,reverse=false){
  const b=to.getBoundingClientRect()
  if(!a.width||!b.width)return
  if(!HTMLElement.prototype.showPopover){to.animate([{opacity:.4},{opacity:1}],220);return}
+ // Place a temporary copy above both the scrolling list and the modal top layer.
  const ghost=from.cloneNode()
  ghost.removeAttribute("loading");ghost.removeAttribute('class')
  ghost.setAttribute('popover','manual')
@@ -481,12 +361,14 @@ function fly(from,to,reverse=false){
  to.style.opacity='0'
  const run=ghost.animate([start,end],{duration:reverse?270:340,easing:'cubic-bezier(.22,.74,.18,1)',fill:'forwards'})
  run.finished.finally(()=>{ghost.remove();to.style.opacity='';from.style.visibility=''})
+
 }
-let sourceId=null,origin=null,entry=null
+
+let sourceId=null,sheetOrigin=null,entry=null
 document.addEventListener('click',event=>{
   const button=event.target.closest('button')
   if(!button||modal.open)return
-  origin=button.getBoundingClientRect()
+  sheetOrigin=button.getBoundingClientRect()
   sourceId=button.dataset.detail||null
 },true)
 function transitionPhoto(reverse){
@@ -502,7 +384,7 @@ function transitionPhoto(reverse){
 function sheet(title, html) {
   const opening=!modal.open||modal.classList.contains('leaving')
   entry?.stop?.()
-  if(calendar.open)calendar.close()
+
   clearTimeout(exitTimer)
   $('#form-error').textContent=''
   modal.classList.remove('wide')
@@ -510,13 +392,12 @@ function sheet(title, html) {
   modal.style.removeProperty('transform')
   content.innerHTML = `<h2 id="sheet-title">${text(title)}</h2>${html}`
   updateChoices(content)
-  updateDates(content)
   bindFolds(content)
   if (!modal.open) modal.showModal()
   content.scrollTop = 0
-  if(opening&&!reducedMotion.matches&&origin?.width&&window.glide){
+  if(opening&&!reducedMotion.matches&&sheetOrigin?.width){
     modal.getAnimations().filter(a=>a.animationName==='enter').forEach(a=>a.finish())
-    const b=modal.getBoundingClientRect(),a=origin
+    const b=modal.getBoundingClientRect(),a=sheetOrigin
     if(sourceId&&content.querySelector('.large,.compare')){
       transitionPhoto(false)
       entry=window.glide(modal,{transform:['translateY(25px) scale(.96)','none']},.4,.02)
@@ -566,7 +447,6 @@ function bindFolds(root=document){
   }
 }
 function closeSheet() {
-  if(calendar.open)calendar.close()
   if(!modal.open||modal.classList.contains('leaving'))return
   transitionPhoto(true)
   sourceId=null;origin=null
@@ -581,6 +461,7 @@ function closeSheet() {
 }
 
 function detail(t) {
+  const description=t.description||(t.history[0]?.note!==t.title?t.history[0]?.note:'')
   const step = t.state === 2 ? 3 : t.state === 1 ? 2 : t.worker != null ? 1 : 0
   const tracker = t.state === 3 ? '' : `<ol class="tracker">${['Создана','Назначена','В работе','Решена'].map((s,i) =>
     `<li class="${step>=i ? 'passed' : ''}" ${step===i ? 'aria-current="step"' : ''}>${s}</li>`).join('')}</ol>`
@@ -590,14 +471,13 @@ function detail(t) {
     <div class="ticket-heading">${statusText(t)} · ${categories[t.cat]} · Поддержали: ${t.votes}</div>
     <h2>${text(t.title)}</h2><button class="place" data-locate="${t.id}">${icon('pin',17)} ${text(locationName(t))}</button>
     ${tracker}
-    ${t.description ? `<p>${text(t.description)}</p>` : ''}
+    ${description ? `<p>${text(description)}</p>` : ''}
     ${t.worker != null ? `<p>${text(t.workerName)} · ${text(t.workerJob)}${t.deadline ? ' · до ' + t.deadline.split('-').reverse().join('.') : ''}${t.priority != null ? ' · ' + ['Обычный','Высокий','Срочный'][t.priority] + ' приоритет' : ''}</p>` : ''}
     <details class="timeline fold"><summary>История заявки · ${t.history.length}</summary>
       <div class="fold-body"><div class="fold-inner">${t.history.map(e=>`<div><b>${text(e.action)}</b><small>${humanTime(e.at)}</small><p>${text(e.note)}</p></div>`).join('')}</div></div>
     </details>
     ${t.review?`<blockquote><b>${t.review.score} / 5 · ${t.review.problem?'Проблема осталась':'Ремонт подтвержден'}</b><p>${text(t.review.comment)}</p></blockquote>`:''}
-    <div id="actions">${actions(t)}</div>
-    ${role===2?`<button class="delete-ticket" type="button" data-tool="delete" data-id="${t.id}">Удалить заявку</button>`:''}`)
+    <div id="actions">${actions(t)}</div>`)
 }
 
 function fileInput(label) {
@@ -623,12 +503,12 @@ function create(cat,room=0,mark=null) {
     <label>Точка на 3D-карте<select name="room"><option value="0">Без привязки</option>${rooms.map(([name],i)=>option(i+1,`${roomFloor(i+1)} этаж · ${name}`,room)).join('')}</select></label>
     <label>Место<input name="place" value="${room?text(rooms[room-1][0]):''}" required maxlength="55" placeholder="Холл 2-го этажа, столовая или шкафчики"></label>
     <label>Что случилось?<textarea name="title" required maxlength="120" placeholder="Например, не горит свет у шкафчиков"></textarea></label>
-    <button class="primary">Отправить в лицей ${icon('arrow',20)}</button>
+    <div class="suggest" aria-live="polite"></div><button class="primary">Отправить в лицей ${icon('arrow',20)}</button>
     <small>При опасности сразу сообщите взрослому в лицее. Не указывайте личные данные.</small></form>`)
   $('#create [name=cat]').required = true
+  assist($('#create'))
   $('#create [name=room]').disabled = building===3
   updateChoices(content)
-  updateDates(content)
 }
 
 document.addEventListener('click', event => {
@@ -637,14 +517,17 @@ document.addEventListener('click', event => {
   const d = button.dataset
   if (d.action==='close') return closeSheet()
   if (!user) return
-  if(d.status){
+  if(d.status && d.status!==statusFilter){
+    const direction=Math.sign(button.offsetLeft-$('.chips [aria-pressed=true]').offsetLeft)
     statusFilter=d.status
     for(const tab of page.querySelectorAll('[data-status]'))tab.setAttribute('aria-pressed',tab===button)
+    alignStatus(true)
     results()
     $('#results').scrollTop=0
+    revealList(direction)
   }
   if (d.action) ({filters:filterSheet, notifications, clear:()=>go(current)})[d.action]?.()
-  if (d.page) go(d.page)
+  if (d.page && d.page!==current) go(d.page)
   if ('new' in d) create(d.new,current==='model'||(wide.matches&&selectedBuilding===-1&&!levelFilter)?activeRoom:0)
   if (d.detail && find(d.detail)) detail(find(d.detail))
   if (d.locate) {
@@ -714,7 +597,6 @@ document.addEventListener('input', ({target}) => {
     target.form.elements.place.value=rooms[id-1][0]
   }
   if(target.tagName==='SELECT'&&target.form)updateChoices(target.form)
-  if(target.type==='date')updateDates(target.form||target.parentElement)
 })
 
 // Only the handle captures swipes so the form and photo comparison can scroll normally.
@@ -749,12 +631,7 @@ for(const bar of document.querySelectorAll('.switch')){
   if(bar.matches('nav')&&window.liquid)continue
   const lens=bar.querySelector('i')
   const buttons=[...bar.querySelectorAll('button')]
-  let gesture=null,blockClick=false,blockTimer=0
-  const releaseClick=()=>{
-    blockClick=true
-    clearTimeout(blockTimer)
-    blockTimer=setTimeout(()=>blockClick=false,420)
-  }
+  let gesture=null,blockClick=false
   function track(x){
     const {start,width}=gesture
     const slot=Math.max(0,Math.min(buttons.length-1,(x-start)/width-.5))
@@ -776,9 +653,9 @@ for(const bar of document.querySelectorAll('.switch')){
     lens.style.removeProperty('--shine')
     buttons.forEach(button=>button.classList.remove('preview'))
     if(moved&&commit){
-      releaseClick()
+      blockClick=true
       const target=buttons[index]
-      if(target&&!target.matches('[aria-current=page],[aria-pressed=true]'))target.click()
+      if(!target.matches('[aria-current=page],[aria-pressed=true]'))target.click()
     }
   }
   bar.addEventListener('pointerdown',event=>{
@@ -800,14 +677,6 @@ for(const bar of document.querySelectorAll('.switch')){
   bar.addEventListener('pointerup',event=>finish(event,true))
   bar.addEventListener('pointercancel',event=>finish(event,false))
   bar.addEventListener('lostpointercapture',event=>finish(event,false))
-  window.addEventListener('pointerup',event=>finish(event,true))
-  window.addEventListener('pointercancel',event=>finish(event,false))
-  window.addEventListener('blur',()=>{
-    if(!gesture)return
-    gesture=null
-    bar.classList.remove('tracking')
-    bar.style.removeProperty('--drag-slot')
-  })
   bar.addEventListener('click',event=>{
     // A touch release can dispatch an extra click on the original captured tab.
     if(blockClick&&event.isTrusted&&event.detail!==0){

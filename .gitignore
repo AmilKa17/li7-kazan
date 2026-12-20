@@ -6,3 +6,5 @@ node_modules/
 data/
 demo-accounts.txt
 *.log
+_import/
+_pin_study/

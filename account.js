@@ -24,7 +24,6 @@ function showError(e){
 function signOut(){
   requestId++
   if(choices.open)choices.close()
-  if($('#calendar')?.open)$('#calendar').close()
   if(modal.open)modal.close()
   content.replaceChildren()
   user=null
@@ -54,31 +53,6 @@ function login(){
     $('#reveal').setAttribute('aria-pressed',visible)
   }
   fillLoginNames()
-}
-function askEmail(){
-  page.innerHTML=`<section class="profiles">
-    <h1>Подтвердите почту</h1>
-    <p>На почту придет код. Так лицей проверяет, что аккаунт открывает его владелец.</p>
-    <form id="auth-email">
-      <label>Почта<input name="email" type="email" maxlength="80" autocomplete="email" placeholder="name@yandex.ru" required></label>
-      <p id="auth-error" role="alert"></p>
-      <button class="primary">Получить код</button>
-      <button class="link" type="button" data-tool="mail-back">Назад ко входу</button>
-    </form></section>`
-  $('#auth-email [name=email]')?.focus()
-}
-function askCode(emailHint){
-  page.innerHTML=`<section class="profiles">
-    <h1>Код из письма</h1>
-    <p>Код отправили на ${emailHint||'указанную почту'}. Он действует 10 минут.</p>
-    <form id="auth-code">
-      <label>Код<input name="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" placeholder="6 цифр" required></label>
-      <p id="auth-error" role="alert"></p>
-      <button class="primary">Подтвердить почту</button>
-      <button class="link" type="button" data-tool="mail-resend">Отправить код снова</button>
-      <button class="link" type="button" data-tool="mail-back">Назад ко входу</button>
-    </form></section>`
-  $('#auth-code [name=code]')?.focus()
 }
 async function fillLoginNames(){
   const select=$('#auth [name=login]')
@@ -118,6 +92,27 @@ async function sync(quiet=false){
   }
   window.dispatchEvent(new Event('tickets-changed'))
 }
+const osTheme=matchMedia('(prefers-color-scheme: dark)')
+let themeMode='auto'
+try{themeMode=localStorage.getItem('li7-theme')||'auto'}catch{}
+function applyTheme(){
+  const night=themeMode==='night'||themeMode==='auto'&&osTheme.matches
+  document.documentElement.dataset.theme=night?'night':'light'
+  document.querySelector('meta[name=theme-color]')?.setAttribute('content',night?'#141519':'#ffffff')
+  document.querySelectorAll('button[data-mode]').forEach(el=>el.setAttribute('aria-pressed',el.dataset.mode===themeMode))
+  window.liquid?.refresh()
+  window.themeLens?.($(".themes"))
+}
+osTheme.addEventListener('change',applyTheme)
+document.addEventListener('click',e=>{
+  const button=e.target.closest('button[data-mode]')
+  if(!button)return
+  themeMode=button.dataset.mode
+  try{localStorage.setItem('li7-theme',themeMode)}catch{}
+  applyTheme()
+  window.themeLens?.(document.querySelector(".themes"))
+})
+applyTheme()
 function profile(){
   page.innerHTML=`<section class="profiles"><h1>Аккаунт ЛИ7</h1>
     <div class="identity"><i class="initial">${text(user.name[0].toUpperCase())}</i><span><b>${text(user.name)}</b><small>${roles[role]}${user.job?' · '+text(user.job):''}</small></span></div>
@@ -126,7 +121,15 @@ function profile(){
       <button class="row" data-tool="users">${icon('user')}<span><b>Учетные записи</b><small>Роли учеников, сотрудников и исполнителей</small></span>${icon('right',17)}</button>`:''}
     <button class="row" data-page="mine">${icon('mine')}<span><b>${sectionName()}</b><small>Всего: ${myList().length}</small></span>${icon('right',17)}</button>
     <button class="row" data-tool="album">${icon('album')}<span><b>Галерея лицея</b><small>Холл, столовая, классы и шкафчики</small></span>${icon('right',17)}</button>
+    <button class="row" data-community="vote">${icon('heart')}<span><b>Улучшения лицея</b><small>Голосование за идеи</small></span>${icon('right',17)}</button>
+    <button class="row" data-community="heat">${icon('pin')}<span><b>Карта проблем</b><small>Открытые заявки по помещениям</small></span>${icon('right',17)}</button>
+    <button class="row" data-community="qr">${icon('camera')}<span><b>QR-коды помещений</b></span>${icon('right',17)}</button>
+    <h3 class="theme-label">Оформление</h3>
+    <div class="themes" role="group" aria-label="Оформление">
+      ${Object.entries({auto:'Система',light:'Светлая',night:'Тёмная'}).map(([m,title])=>`<button data-mode="${m}" aria-pressed="${m===themeMode}">${title}</button>`).join('')}
+    </div>
     <button class="row" data-tool="exit">Выйти из аккаунта</button></section>`
+  window.themeLens?.($(".themes"))
 }
 async function notifications(){
   sheet('Уведомления лицея',updates.map(u=>`<button class="row" data-detail="${u.ticket}"><span>
@@ -161,13 +164,12 @@ async function users(){
   directory=await api('/admin/users')
   sheet('Учетные записи ЛИ7',`<button class="primary" type="button" data-tool="add-student">Добавить ученика</button>
     ${directory.map(u=>`<button class="row" data-edit="${u.id}" ${u.id===user.id?'disabled':''}>
-    <span><b>${text(u.name)} · ${text(u.login)}</b><small>${roles[u.role]} ${u.email_verified?'· Почта подтверждена':u.email?'· Почта ждет код':'· Почта не указана'} ${u.enabled?'':'· Отключен'}</small></span>${icon('right',17)}</button>`).join('')}`)
+    <span><b>${text(u.name)} · ${text(u.login)}</b><small>${roles[u.role]} ${u.enabled?'':'· Отключен'}</small></span>${icon('right',17)}</button>`).join('')}`)
 }
 function addStudent(){
   sheet('Новый ученик',`<form id="new-student">
     <label>Имя<input name="name" autocomplete="given-name" maxlength="50" required></label>
     <label>Логин<input name="login" placeholder="От 3 символов" required minlength="3" maxlength="40" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
-    <label>Почта<input name="email" type="email" maxlength="80" autocomplete="off" placeholder="Можно указать позже"></label>
     <div class="password-field"><label for="new-pass">Пароль</label><input id="new-pass" name="password" type="password" placeholder="Минимум 4 символа" minlength="4" maxlength="128" autocomplete="new-password" required>
     <button id="reveal-new" type="button" aria-label="Показать пароль" aria-pressed="false">${icon('eye',21)}</button></div>
     <button class="primary">Создать аккаунт ученика</button></form>`)
@@ -182,19 +184,11 @@ function confirmExit(){
     <button class="primary" type="button" data-tool="exit-confirm">Выйти</button>
     <button class="glass stay" type="button" data-action="close">Остаться</button>`)
 }
-function confirmDelete(id){
-  const ticket=find(id)
-  if(!ticket||role!==2)return
-  sheet('Удаление заявки',`<p>Удалить заявку №${ticket.id}? Ее нельзя будет восстановить.</p>
-    <button class="primary" type="button" data-tool="delete-confirm" data-id="${ticket.id}">Удалить заявку</button>
-    <button class="glass stay" type="button" data-action="close">Оставить заявку</button>`)
-}
 function editUser(id){
   const u=directory.find(item=>item.id===Number(id))
   const checkboxes=(name,list,selected)=>list.map(([key,title])=>`<label class="choice"><input name="${name}" type="checkbox" value="${key}" ${selected.includes(key)?'checked':''}>${title}</label>`).join('')
   sheet(u.name,`<form id="account" data-id="${id}">
     <label>Роль<select name="role">${options(roles,u.role)}</select></label>
-    <label>Почта<input name="email" type="email" maxlength="80" value="${text(u.email||'')}" autocomplete="off"></label>
     <label>Должность<input name="job" value="${text(u.job)}" maxlength="60"></label>
     <label>Доступ<select name="enabled">${options(['Отключен','Разрешен'],u.enabled)}</select></label>
     <section id="scope" ${u.role!==3?'hidden':''}>
@@ -243,31 +237,12 @@ async function analytics([from,to]=range('month'), key=reportKey){
 
 document.addEventListener('click',async event=>{
   const button=event.target.closest('button')
-  if(!button)return
-  if(!user){
-    try{
-      if(button.dataset.tool==='mail-back')login()
-      if(button.dataset.tool==='mail-resend'){
-        button.disabled=true
-        const result=await api('/auth/resend',{})
-        toast(`Новый код отправили на ${result.emailHint}`)
-      }
-    }catch(e){showError(e)}finally{button.disabled=false}
-    return
-  }
+  if(!button||!user)return
   const d=button.dataset
   try{
     if(d.tool==='album')showGallery(walkIndex)
     if(d.tool==='exit')confirmExit()
     if(d.tool==='exit-confirm'){await api('/logout',{});signOut()}
-    if(d.tool==='delete')confirmDelete(d.id)
-    if(d.tool==='delete-confirm'){
-      button.disabled=true
-      const result=await api('/tickets/'+d.id,null,'DELETE')
-      closeSheet()
-      await sync(true)
-      toast(result.message)
-    }
     if(d.tool==='users')await users()
     if(d.tool==='add-student')addStudent()
     if(d.edit)editUser(d.edit)
@@ -277,7 +252,14 @@ document.addEventListener('click',async event=>{
       button.disabled=true
       await api(`/tickets/${ticket.id}/support`,{support:!ticket.supported})
       await sync(true)
-      if(modal.open&&button.isConnected)detail(find(d.id))
+      if(modal.open&&button.isConnected&&!modal.classList.contains('leaving')){
+        const scroll=content.scrollTop
+        detail(find(d.id))
+        content.scrollTop=scroll
+        if(!reducedMotion.matches)content.querySelector('.support svg')?.animate(
+          [{transform:'scale(.64)'},{transform:'scale(1.2)'},{transform:'scale(1)'}],
+          {duration:320,easing:'ease-out'})
+      }
     }
   }catch(e){showError(e)}finally{button.disabled=false}
 })
@@ -298,22 +280,14 @@ document.addEventListener('submit',async event=>{
   if(event.submitter)event.submitter.disabled=true
   try{
     if(form.id==='auth'){
-      const result=await api('/auth/login',values)
-      if(result.needEmail)askEmail()
-      else if(result.needCode)askCode(result.emailHint)
-      else await sync()
-    }else if(form.id==='auth-email'){
-      const result=await api('/auth/email',values)
-      askCode(result.emailHint)
-    }else if(form.id==='auth-code'){
-      await api('/auth/verify',values)
+      await api('/auth/login',values)
       await sync()
     }else if(form.id==='new-student'){
       await api('/admin/users',values)
       await users()
     }else if(form.id==='dates')await analytics([values.from,values.to],'')
     else if(form.id==='account'){
-      await api('/admin/users/'+form.dataset.id,{...values,email:values.email||'',cats:data.getAll('cats'),zones:data.getAll('zones').map(Number)},'PATCH')
+      await api('/admin/users/'+form.dataset.id,{...values,cats:data.getAll('cats'),zones:data.getAll('zones').map(Number)},'PATCH')
       await sync(true)
       await users()
     }else{

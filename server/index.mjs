@@ -3,7 +3,8 @@ import {homedir} from 'node:os'
 import {dirname,join} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {createApp} from './api.mjs'
-import {store,initialize,refreshDemoPasswords,ensureDemoTickets} from './store.mjs'
+import {store,initialize,refreshDemoPasswords} from './store.mjs'
+import {startTelegram} from './telegram.mjs'
 
 function loadEnv(file){
   if(!existsSync(file))return
@@ -20,14 +21,16 @@ loadEnv(join(dirname(fileURLToPath(import.meta.url)),'..','.env'))
 const dir=process.env.LI7_DATA_DIR||join(homedir(),'.li7-kazan')
 const db=store(dir)
 await initialize(db,dir,process.env.LI7_DEMO==='1')
-if(process.env.LI7_DEMO==='1'){
-  await refreshDemoPasswords(db,dir)
-  ensureDemoTickets(db)
-}
+if(process.env.LI7_DEMO==='1')await refreshDemoPasswords(db,dir)
 const port=Number(process.env.PORT||8897)
-const server=createApp(db).listen(port,process.env.HOST||'0.0.0.0',()=>{
+const app=createApp(db)
+const server=app.listen(port,process.env.HOST||'0.0.0.0',()=>{
   console.log(`ЛИ7: http://localhost:${port}/ | SQLite: ${dir}`)
 })
+const bot=startTelegram({db,app})
 for(const sig of ['SIGINT','SIGTERM']){
-  process.once(sig,()=>server.close(()=>db.close()))
+  process.once(sig,()=>{
+    bot.stop()
+    server.close(()=>db.close())
+  })
 }

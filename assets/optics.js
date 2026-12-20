@@ -13,7 +13,7 @@
  out vec4 pixel;
  uniform sampler2D page,ink;
  uniform vec2 size,light;
- uniform float bar,cell,x,tail,contact,joinAmount,night,density;
+ uniform float bar,cell,x,tail,contact,joinAmount,night,density,dockInk;
  float capsule(vec2 p,float width,float height){
    p.x-=clamp(p.x,-max(width-height,0.)*.5,max(width-height,0.)*.5);
    return length(p)-height*.5;
@@ -100,8 +100,10 @@
   c=mix(c,surface,lensMask);
   c-=.06*exp(-abs(lensD-1.)*.56)*(1.-lensMask);
   // A second source plane holds the actual tab glyphs, below the moving meniscus.
-  vec2 glyphAt=q+probe*(.34+.16*contact)*mix(1.,.42,smoothstep(4.,15.,p.y));
-  glyphAt-=vec2(p.x-x,p.y)*(.016+.085*contact)*lensMask;
+  // Roll the glyphs over the curved rim without cutting the strokes at its edge.
+  float rim=1.-smoothstep(0.,10.,abs(lensD));
+  vec2 glyphAt=q+mix(probe*(.34+.16*contact)*mix(1.,.42,smoothstep(4.,15.,p.y)),-nl*rim*(1.45+contact*1.15),dockInk);
+  glyphAt-=vec2(p.x-x,p.y)*(.016+.085*contact)*mix(lensMask,.54*(1.-smoothstep(-10.,1.,lensD)),dockInk);
   float a=texture(ink,glyphAt/size).a;
   vec3 text=mix(vec3(.09,.104,.126),vec3(.963,.966,.985),night);
   vec3 accent=mix(vec3(.012,.378,.87),vec3(.40,.71,1.),night);
@@ -143,6 +145,7 @@
  }
  function paintIcons(ctx,rect,buttons){
   ctx.clearRect(0,0,rect.width,rect.height)
+  ctx.globalAlpha=1
   ctx.strokeStyle=ctx.fillStyle='#fff'
   for(const btn of buttons){
    if(btn.hidden)continue
@@ -157,8 +160,13 @@
     ctx.setTransform(ratio*ctm.a,ratio*ctm.b,ratio*ctm.c,ratio*ctm.d,ratio*(ctm.e-rect.left),ratio*(ctm.f-rect.top))
     const offset=parseFloat(getComputedStyle(node).strokeDashoffset)
     if(offset>0&&offset<=1){const length=node.getTotalLength();ctx.setLineDash([length,length]);ctx.lineDashOffset=length*offset}
+    ctx.globalAlpha=1
     const val=k=>+node.getAttribute(k)
-    if(node.tagName==='path')ctx.stroke(new Path2D(node.getAttribute('d')))
+    if(node.tagName==='path'){
+      const path=new Path2D(node.getAttribute('d'))
+      ctx.stroke(path)
+      if(node.matches('.fav')){ctx.globalAlpha=parseFloat(getComputedStyle(node).fillOpacity);ctx.fill(path)}
+    }
     else{
      ctx.beginPath()
      if(node.tagName==='circle')ctx.arc(val('cx'),val('cy'),val('r'),0,Math.PI*2)
@@ -189,16 +197,26 @@
  }
  // Replay only the portion of visible rows below the dock, without capturing the document.
  function paintUnder(ctx,rect){
-  ctx.fillStyle='#fff'
+  ctx.fillStyle=getComputedStyle(document.body).backgroundColor||'#f7f7f5'
   ctx.fillRect(0,0,rect.width,rect.height)
-  if(document.body.dataset.tab==='model'){if(under.width)ctx.drawImage(under,0,0,rect.width,rect.height);return}
+  if(document.body.dataset.tab==='model'){
+   if(under.width){ctx.drawImage(under,0,0,rect.width,rect.height);return}
+   const img=document.querySelector('#scene.ready > canvas')
+   if(!img||!img.width)return
+   const frame=img.getBoundingClientRect()
+   if(!frame.width)return
+   const fx=img.width/frame.width,fy=img.height/frame.height
+   ctx.drawImage(img,(rect.x-frame.x)*fx,(rect.y-frame.y)*fy,rect.width*fx,rect.height*fy,0,0,rect.width,rect.height)
+   return
+  }
   const list=document.querySelector('#results')
   if(!list||list.offsetHeight===0)return
   ctx.globalAlpha=.65
   const rows=list.querySelectorAll('.row,.choice,.info,.source')
   for(const el of rows){
    const box=el.getBoundingClientRect()
-   if(box.bottom<rect.top||box.top>rect.bottom)continue
+   if(box.top>rect.bottom)break
+   if(box.bottom<rect.top)continue
    const img=el.querySelector('img')
    if(img&&img.complete&&img.naturalWidth){
     const r=img.getBoundingClientRect(),x=r.left-rect.left,y=r.top-rect.top
@@ -217,6 +235,12 @@
   }
   ctx.globalAlpha=1
  }
+ window.makeLens=gl=>{
+  const prog=program(gl)
+  const loc=Object.fromEntries(['size','light','bar','cell','x','tail','contact','joinAmount','density','night'].map(k=>[k,gl.getUniformLocation(prog,k)]))
+  const bg=texture(gl,prog,'page',0,true),ink=texture(gl,prog,'ink',1,false)
+  return {bg,ink,loc}
+ }
  function init(){
   const dock=document.querySelector('footer nav'),nav=dock,buttons=[...nav.querySelectorAll('button')]
   const add=document.querySelector('#add')
@@ -228,10 +252,11 @@
   const prog=program(gl)
   const loc=Object.fromEntries(['size','light','bar','cell','x','tail','contact','joinAmount','density','night'].map(k=>[k,gl.getUniformLocation(prog,k)]))
   const bg=texture(gl,prog,'page',0,true),ink=texture(gl,prog,'ink',1,false)
+  gl.uniform1f(gl.getUniformLocation(prog,'dockInk'),1)
   dock.prepend(canvas)
   nav.addEventListener('animationstart',()=>refresh(650))
   const initial=Math.max(0,buttons.findIndex(b=>b.hasAttribute('aria-current')))
-  let active=initial,frame=0,last=0,dirty=true,rect,cell,width,dpr,hold=null,redrawUntil=0,lightX=-.15,lightY=0
+  let scrolling=false,active=initial,frame=0,last=0,dirty=true,rect,cell,width,dpr,hold=null,redrawUntil=0,lightX=-.15,lightY=0
   const spring=(x=0)=>({x,v:0,goal:x})
   const cursor=spring(initial),tail=spring(initial),pressure=spring(),merge=spring()
   function tick(s,rate,damping,dt){
@@ -247,14 +272,14 @@
    frame=0
    if(solid.matches||gl.isContextLost()){dock.classList.remove('live');return}
    const dt=last?Math.min(.036,(now-last)/1000):1/60;last=now
-   const a=tick(cursor,hold?820:450,hold?41:32,dt)
+   const a=tick(cursor,hold?520:365,hold?32:26,dt)
    tail.goal=cursor.x
-   const b=tick(tail,410,37,dt),c=tick(pressure,480,34,dt),m=tick(merge,460,32,dt)
+   const b=tick(tail,285,29,dt),c=tick(pressure,390,30,dt),m=tick(merge,460,32,dt)
    if(dirty){
     const join=!add.hidden&&add.offsetWidth<70
     canvas.style.width=join?(add.offsetLeft+add.offsetWidth-nav.offsetLeft+16)+'px':'calc(100% + 16px)'
     rect=canvas.getBoundingClientRect()
-    if(!rect.width){dirty=true;wake();return}
+    if(!rect.width)return
     width=nav.offsetWidth;cell=(width-8)/4
     dpr=Math.max(2,Math.min(devicePixelRatio,2.5))
     const w=Math.round(rect.width*dpr),h=Math.round(rect.height*dpr)
@@ -266,9 +291,18 @@
     gl.uniform2f(loc.size,rect.width,rect.height)
     gl.uniform1f(loc.bar,width);gl.uniform1f(loc.cell,cell)
     gl.uniform1f(loc.density,dpr)
-    gl.uniform1f(loc.night,0)
+    gl.uniform1f(loc.night,document.documentElement.dataset.theme==='night'?1:0)
    }
-   if(dirty||now<redrawUntil||hold){paintIcons(ink.ctx,rect,buttons);ink.upload();paintUnder(bg.ctx,rect);bg.upload();dirty=false}
+   // Measure in the moving footer's coordinate space, including desktop transitions.
+   const moving=!motion.matches && (hold || a || b || c)
+   const refract=!!moving && buttons.every(btn=>btn.querySelector('svg')&&btn.querySelector('span')&&btn.offsetWidth)
+   if(refract||dirty||dock.classList.contains('bending')){
+    if(refract)paintIcons(ink.ctx,canvas.getBoundingClientRect(),buttons)
+    else ink.ctx.clearRect(0,0,rect.width,rect.height)
+    ink.upload()
+   }
+   if(dirty||scrolling){paintUnder(bg.ctx,canvas.getBoundingClientRect());bg.upload();scrolling=false}
+   dirty=false
    gl.uniform1f(loc.x,12+cell*(cursor.x+.5))
    gl.uniform1f(loc.tail,12+cell*(tail.x+.5))
    gl.uniform1f(loc.contact,Math.min(1,Math.max(0,pressure.x)+Math.abs(cursor.v)*.05))
@@ -276,14 +310,16 @@
    gl.uniform2f(loc.light,lightX,lightY)
    gl.drawArrays(gl.TRIANGLES,0,3)
    dock.classList.add('live')
+   dock.classList.toggle('bending',refract)
    if(a||b||c||m||now<redrawUntil)wake()
    else last=0
   }
   function wake(){
    if(!frame)frame=requestAnimationFrame(draw)
   }
-  function refresh(time=0){dirty=true;redrawUntil=performance.now()+time;wake()}
+  function refresh(time=0){dirty=true;redrawUntil=Math.max(redrawUntil,performance.now()+time);wake()}
   function select(index){
+   if(active===index&&!hold)return
    active=index
    if(!hold)cursor.goal=index
    refresh(motion.matches?0:650)
@@ -308,7 +344,9 @@
    if(!hold||e.pointerId!==hold.id)return
    if(Math.abs(e.clientX-hold.x)>6)hold.drag=true
    if(hold.drag){
-    cursor.goal=position(e)
+    const raw=(e.clientX-nav.getBoundingClientRect().left-5)/cell-.5
+    const edge=position(e)
+    cursor.goal=edge+Math.tanh((raw-edge)*1.7)*.115
     merge.goal=!add.hidden&&cursor.goal>2.91?1:0
    }
    pointer(e)
@@ -327,19 +365,10 @@
   nav.addEventListener('pointerup',end)
   nav.addEventListener('pointercancel',end)
   nav.addEventListener('lostpointercapture',end)
-  window.addEventListener('pointerup',end)
-  window.addEventListener('pointercancel',end)
-  window.addEventListener('blur',()=>{
-   if(!hold)return
-   hold=null
-   pressure.goal=merge.goal=0
-   cursor.goal=active
-   refresh(180)
-  })
   add.onpointerdown=e=>{merge.goal=1;pointer(e)}
   add.onpointerup=add.onpointerleave=add.onpointercancel=()=>{merge.goal=0;wake()}
   dock.addEventListener('pointermove',e=>{if(!hold&&!motion.matches)pointer(e)})
-  document.addEventListener('scroll',e=>{if(e.target.id==='results'){redrawUntil=performance.now()+160;dirty=true;wake()}},true)
+  document.addEventListener('scroll',e=>{if(e.target.id==='results'){scrolling=true;wake()}},true)
   document.addEventListener('load',e=>{if(e.target.matches?.('#results img'))refresh(100)},true)
   new ResizeObserver(()=>refresh()).observe(dock)
   new ResizeObserver(()=>refresh()).observe(add)
