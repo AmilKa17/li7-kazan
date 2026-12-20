@@ -76,17 +76,19 @@ export function createApp(db){
     const mode=req.params.mode
     check(mode==='login')
     const rawLogin=field(req.body?.login,40).toLowerCase()
-    const aliases={амиль:'student',amil:'student',админ:'admin',администратор:'admin',данил:'student2',danil:'student2',алия:'student3',aliya:'student3',мария:'staff',maria:'staff'}
-    const login=aliases[rawLogin]||rawLogin
+    const aliases={амиль:'student',amil:'student',админ:'admin',администратор:'admin',анна:'admin',данил:'student2',danil:'student2',алия:'student3',aliya:'student3',мария:'staff',maria:'staff',ильдар:'electric',азат:'master',роман:'network',дина:'cleaner'}
+    const typedName=rawLogin.replace(/\s*[·.•]\s*.*$/,'').trim()
+    const login=aliases[typedName]||aliases[rawLogin]||typedName
     const pass=typeof req.body.password==='string'?req.body.password.trim():req.body.password
-    check(/^[a-zа-я0-9_.-]{3,40}$/u.test(login),'Логин: от 3 букв или цифр, без пробелов')
+    check(rawLogin.length>=3&&rawLogin.length<=40,'Имя: от 3 символов')
     check(typeof pass==='string'&&pass.length>=4&&pass.length<=128,'Пароль: от 4 до 128 символов')
-    const user=db.one('SELECT id,hash,login,name FROM users WHERE login=? AND enabled=1',login)
+    const people=db.all('SELECT id,hash,login,name FROM users WHERE enabled=1 AND hash<>\'\'')
+    const user=people.find(row=>row.login===login||row.login===rawLogin||row.name.toLowerCase()===rawLogin||row.name.toLowerCase()===typedName)
     const typed=typeof pass==='string'?pass.toLowerCase():''
     const demoPass=user&&['admin','student','student2','student3','staff','electric','master','network','cleaner'].includes(user.login)
       &&[user.login,user.name.toLowerCase(),rawLogin,user.login==='student'?'amil123':'',user.login==='student'?'амиль123':''].includes(typed)
     const passOk=user&&(demoPass||await validPassword(pass,user.hash)||(typed!==pass&&await validPassword(typed,user.hash)))
-    requireThat(passOk,'Неверный логин или пароль',401)
+    requireThat(passOk,'Неверное имя или пароль',401)
     const id=user.id
     const key=token()
     db.run('DELETE FROM sessions WHERE expires<=? OR sid=?',Date.now(),sid(req))
@@ -306,7 +308,10 @@ export function createApp(db){
   })
   app.use('/assets',express.static(`${root}assets`))
   for(const file of ['index.html','app.js','views.js','model.js','app.css','glass.css','account.js','account.css']){
-    app.get(file==='index.html'?['/','/index.html']:`/${file}`,(req,res)=>res.sendFile(file,{root}))
+    app.get(file==='index.html'?['/','/index.html']:`/${file}`,(req,res)=>{
+      res.set('Cache-Control','no-store')
+      res.sendFile(file,{root})
+    })
   }
   return app
 }
