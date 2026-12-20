@@ -75,8 +75,12 @@ function primeIcons(root=document) {
 function ink(el) {
   if (!el || reducedMotion.matches) return
   primeIcons(el)
-  el.classList.remove('ink')
-  void el.offsetWidth
+  if(el.classList.contains('ink')){
+    for(const a of el.getAnimations({subtree:true}))if(a.animationName)a.currentTime=0
+    return
+  }
+  clearTimeout(el.inkTimer)
+  el.inkTimer=setTimeout(()=>el.classList.remove('ink'),720)
   el.classList.add('ink')
 }
 let glassFrame = 0
@@ -97,17 +101,20 @@ document.addEventListener('click', event => {
 
 function renderChrome() {
   const tab = current === 'search' ? 'home' : current
+  const unchanged=document.body.dataset.tab===tab && !$('#auth') && $('nav [aria-current=page]') && renderChrome.role===role
+  renderChrome.role=role
+  $('#bell').classList.toggle('unread', updates.some(u => !u.read))
+  $('#add').dataset.new=category
+  if(unchanged)return
   document.body.dataset.tab = tab
   $('main').inert = tab === 'model'
-  $('#search').innerHTML = icon('search',21)
-  $('#bell').innerHTML = icon('bell',21)
-  $('#bell').classList.toggle('unread', updates.some(u => !u.read))
+  if(!$('#search').firstElementChild)$('#search').innerHTML = icon('search',21)
+  if(!$('#bell').firstElementChild)$('#bell').innerHTML = icon('bell',21)
   $('#add').hidden = role > 1
-  $('#add').innerHTML = icon('plus',27)+'<span>Сообщить о поломке</span>'
+  if(!$('#add').firstElementChild)$('#add').innerHTML = icon('plus',27)+'<span>Сообщить о поломке</span>'
   window.liquid?.refresh()
-  $('#add').dataset.new = category
   $('#mark').hidden = !user || role > 1
-  $('#mark').innerHTML = icon('pin',20)
+  if(!$('#mark').firstElementChild)$('#mark').innerHTML = icon('pin',20)
   $('nav [data-page=mine] span').textContent = ['Мои','Мои','Очередь','Работы'][role]
   document.querySelectorAll('nav button').forEach((el,i)=>{
     if(el.dataset.page === tab){
@@ -131,12 +138,16 @@ function renderChrome() {
       el.removeAttribute('aria-current')
     }
   })
-  primeIcons()
+  primeIcons($('footer'))
 }
 
+function thumbnail(t){
+  const url=photo(t)
+  return /^assets\/ticket-[\w-]+\.jpg$/.test(url)?url.replace('assets/','assets/thumbs/'):url
+}
 function row(t) {
   return `<button class="row" data-detail="${t.id}">
-    <img loading="lazy" src="${photo(t)}" alt=""><span><b>${text(t.title)}</b><small>${text(locationName(t))}</small>
+    <img loading="lazy" decoding="async" src="${thumbnail(t)}" alt=""><span><b>${text(t.title)}</b><small>${text(locationName(t))}</small>
     ${role===3&&t.deadline?`<small class="${t.state<2&&t.deadline<today?'late':''}">До ${humanDay(t.deadline)}</small>`:''}
     <span class="meta">${statusText(t)}${t.state===2&&t.own&&!t.review?'<small>Оценить</small>':t.review?.problem?'<small class="late">Проверить</small>':role===2&&!t.worker&&t.state===0?'<small>Назначить</small>':''}<span class="votes"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="9" cy="7" r="4"/><path d="M2 21c0-10 14-10 14 0M16 3q7 4 0 8M17 14q5 1 5 7"/></svg> ${t.votes}</span></span></span>${icon('right',17)}</button>`
 }
@@ -150,15 +161,11 @@ function results() {
   const visible = (current === 'mine' ? myList() : tickets).filter(t =>
     (!category || category === t.cat) && (statusFilter === 'all' || (statusFilter === 'active' ? t.state < 2 : Number(statusFilter) === t.state))
     && (selectedBuilding === -1 || t.building === selectedBuilding) && (!levelFilter || levelFilter === t.floor)
-    && `№${t.id} ${t.title} ${locationName(t)} ${categories[t.cat]}`.toLowerCase().includes(query))
+    && (!query || `№${t.id} ${t.title} ${locationName(t)} ${categories[t.cat]}`.toLowerCase().includes(query)))
   const list=$('#results')
-  const markup=visible.length?rows(visible):`<div class="empty">${icon('search',30)}<b>В лицее таких заявок нет</b>
+  if(visible.length)renderRows(list,visible)
+  else if(!list.querySelector(".empty"))list.innerHTML=`<div class="empty">${icon('search',30)}<b>В лицее таких заявок нет</b>
     <button data-action="clear">Сбросить фильтры</button></div>`
-  if(list.source!==markup){
-    list.innerHTML=markup
-    list.source=markup
-
-  }
   window.liquid?.refresh()
   $('#total').textContent = visible.length
 }
@@ -176,22 +183,35 @@ function render() {
   renderChrome()
   if(current==='model') return
   if(current==='profile') { profile(); return }
-  const scroll = $('#results')?.scrollTop || 0
+  const oldList=$('#results')
+
   const title = listTitle()
   const extra = [category,selectedBuilding!==-1,levelFilter].filter(Boolean).length
   const quick=['active','1','2','all']
   if(!quick.includes(statusFilter))quick.splice(1,0,statusFilter)
-  page.innerHTML = `<div class="panel-top">
+  const top = `<div class="panel-top">
     <div class="heading">
       <h1>${title} <span id="total"></span></h1>
       <button class="filter" data-action="filters">${icon('filter',18)} Фильтры${extra?' · '+extra:''}</button>
     </div>
     ${current === 'search' ? `<label class="search">${icon('search',20)}<input id="query" type="search" value="${text(search)}" placeholder="Холл, столовая, класс или номер" aria-label="Поиск по заявкам лицея"></label>` : ''}
     <div class="chips" role="group" aria-label="Статус заявки">${quick.map(key=>`<button data-status="${key}" aria-pressed="${statusFilter===key}">${filters[key]}</button>`).join('')}</div>
-    </div><section id="results" aria-label="Список заявок"></section>`
-  alignStatus(false)
+    </div>`
+  const head=page.querySelector('.panel-top')
+  const sameSearch=!!head&&(current==='search')===!!page.querySelector('#query')
+  const sameChips=sameSearch&&[...head.querySelectorAll('[data-status]')].map(b=>b.dataset.status).join()===quick.join()
+  if(oldList&&sameChips){
+    const heading=head.querySelector('h1')
+    heading.childNodes[0].textContent=title+' '
+    const filter=head.querySelector('.filter')
+    filter.innerHTML=icon('filter',18)+' Фильтры'+(extra?' · '+extra:'')
+    head.querySelectorAll('[data-status]').forEach(button=>button.setAttribute('aria-pressed',statusFilter===button.dataset.status))
+    const query=page.querySelector('#query')
+    if(query&&query.value!==search)query.value=search
+  }else if(oldList)page.querySelector('.panel-top').outerHTML=top
+  else page.innerHTML=top+'<section id="results" aria-label="Список заявок"></section>'
   results()
-  $('#results').scrollTop = scroll
+  alignStatus(false)
 }
 
 function alignStatus(animate){
@@ -204,29 +224,176 @@ function alignStatus(animate){
     lens.setAttribute('aria-hidden','true')
     bar.prepend(lens)
   }
-  lens.classList.toggle('sliding',animate&&!reducedMotion.matches)
-  lens.style.width=button.offsetWidth+'px'
-  lens.style.transform='translate3d('+button.offsetLeft+'px,0,0)'
-  if(button.offsetLeft<bar.scrollLeft+8||button.offsetLeft+button.offsetWidth>bar.scrollLeft+bar.clientWidth-8)
-    bar.scrollTo({left:button.offsetLeft-(bar.clientWidth-button.offsetWidth)/2,behavior:animate&&!reducedMotion.matches?'smooth':'instant'})
+  const x=button.offsetLeft,w=button.offsetWidth,left=bar.scrollLeft,width=bar.clientWidth
+  const prevX=animate&&!reducedMotion.matches?lens.offsetLeft:0
+  const prevW=animate&&!reducedMotion.matches?lens.offsetWidth:0
+  lens.effect?.cancel()
+  lens.style.width=w+'px'
+  lens.style.transform='translate3d('+x+'px,0,0)'
+  if(prevW&&w){
+    lens.effect=lens.animate([
+      {transform:'translate3d('+prevX+'px,0,0) scaleX('+prevW/w+')'},
+      {transform:lens.style.transform}
+    ],{duration:365,easing:'cubic-bezier(.22,.91,.26,1.05)'})
+  }
+  if(x<left+8||x+w>left+width-8)
+    bar.scrollTo({left:x-(width-w)/2,behavior:animate&&!reducedMotion.matches?'smooth':'instant'})
 }
 window.addEventListener('resize',()=>alignStatus(false))
 document.fonts.ready.then(()=>alignStatus(false))
-function revealList(direction,tab=false){
-  if(reducedMotion.matches)return
-  const items=page.querySelectorAll(tab?'.heading,.profiles,#results>.row,#results>.empty':'#results>.row,#results>.empty')
-  for(const [i,node] of Array.from(items).slice(0,14).entries()){
-    const x=(direction||1)*(tab?26:16)
-    node.animate([{transform:'translate3d('+x+'px,4px,0)',opacity:.46},
-                  {transform:'translate3d(0,0,0)',opacity:1}],
-      {duration:tab?240:200,delay:Math.min(i,6)*8,easing:'cubic-bezier(.18,.79,.22,1)',fill:'backwards'})
+// The same ticket keeps its node and decoded thumbnail across filters and tabs.
+const rowPool=new Map()
+function renderRows(list,visible){
+  const wanted=new Set(visible.map(t=>String(t.id)))
+  const next=visible.map(t=>{
+    const key=String(t.id),markup=row(t)
+    let node=rowPool.get(key)
+    if(node?.source!==markup){
+      const tpl=document.createElement('template')
+      tpl.innerHTML=markup
+      node=tpl.content.firstElementChild
+      node.source=markup
+      rowPool.set(key,node)
+    }
+    return node
+  })
+  for(const node of Array.from(list.children)){
+    const id=node.dataset.detail
+    if(!wanted.has(id)||rowPool.get(id)!==node)node.remove()
+  }
+  let cursor=list.firstElementChild
+  for(const node of next){
+    if(cursor===node)cursor=cursor.nextElementSibling
+    else list.insertBefore(node,cursor)
+  }
+  if(rowPool.size>Math.max(90,visible.length)){
+    for(const [key] of rowPool){
+      if(!wanted.has(key))rowPool.delete(key)
+      if(rowPool.size<=90)break
+    }
   }
 }
+
+const listMotion=(()=>{
+  let layer
+  const playing=new Map()
+  function clear(){
+    layer?.remove()
+    layer=null
+    for(const anim of playing.values())anim.cancel()
+    playing.clear()
+  }
+  function rowBox(list,node,box){
+    if(playing.has(node)||node.getAnimations().length)return node.getBoundingClientRect()
+    const top=box.top+node.offsetTop-list.offsetTop-list.scrollTop
+    const left=box.left+node.offsetLeft-list.offsetLeft
+    return {top,left,width:node.offsetWidth,height:node.offsetHeight,bottom:top+node.offsetHeight}
+  }
+  function visibleRows(){
+    const list=page.querySelector('#results,.profiles')
+    if(!list)return []
+    const box=list.getBoundingClientRect()
+    const rows=[]
+    const children=list.children
+    let start=0,end=children.length
+    if(list.scrollTop>0)while(start<end){
+      const mid=(start+end)>>1
+      if(rowBox(list,children[mid],box).bottom<=box.top)start=mid+1
+      else end=mid
+    }
+    for(let i=start;i<children.length;i++){
+      const node=children[i]
+      const r=rowBox(list,node,box)
+      if(r.top>=box.bottom)break
+      if(r.bottom<=box.top||!r.height)continue
+      rows.push({node,r})
+    }
+    return rows
+  }
+  function before(){
+    if(reducedMotion.matches||current==='model'||!user||page.querySelector('#auth')){
+      clear()
+      return null
+    }
+    const box=page.getBoundingClientRect()
+    const items=visibleRows().map(({node,r})=>({
+      node,r,alpha:playing.has(node)?Number(getComputedStyle(node).opacity):1
+    }))
+    const list=page.querySelector('#results,.profiles')
+    const top=list?.getBoundingClientRect().top??box.top
+    const profile=list?.classList.contains('profiles')
+    clear()
+    return {box,top,items,profile}
+  }
+  function run(node,frames,options){
+    playing.get(node)?.cancel()
+    node.style.willChange='transform,opacity'
+    const anim=node.animate(frames,{...options,fill:'backwards'})
+    playing.set(node,anim)
+    anim.onfinish=()=>{
+      if(playing.get(node)===anim){
+        playing.delete(node)
+        node.style.willChange=''
+      }
+    }
+  }
+  function after(old,dir=1,tab=false){
+    if(reducedMotion.matches||current==='model')return
+    const sign=dir||1
+    const rows=visibleRows()
+    const live=new Set(rows.map(({node})=>node))
+    const previous=new Map(old?.items.map(it=>[it.node,it]))
+    const leaving=old?.items.filter(it=>!live.has(it.node))||[]
+    const ease='cubic-bezier(.2,.8,.2,1)'
+    if(leaving.length){
+      const group=document.createElement('div')
+      layer=group
+      group.className='departures '+(old.profile?'profile-exit':'row-exit')
+      group.inert=true
+      group.setAttribute('aria-hidden','true')
+      group.style.top=(old.top-old.box.top)+'px'
+      let exit
+      for(const [i,{node,r,alpha}] of leaving.entries()){
+        const copy=node.cloneNode(true)
+        copy.removeAttribute('id')
+        copy.querySelectorAll('[id]').forEach(n=>n.removeAttribute('id'))
+        copy.removeAttribute('data-detail')
+        Object.assign(copy.style,{position:'absolute',margin:'0',left:r.left-old.box.left+'px',
+          top:r.top-old.top+'px',width:r.width+'px',height:r.height+'px'})
+        group.append(copy)
+        exit=copy.animate([{opacity:alpha,transform:'none'},
+          {opacity:0,transform:'translate3d('+(-sign*(tab?34:24))+'px,0,0) scale(.976)'}],
+          {duration:142,delay:Math.min(i,5)*8,fill:'both',easing:'cubic-bezier(.36,0,.65,.78)'})
+      }
+      page.append(group)
+      exit.onfinish=()=>{group.remove();if(layer===group)layer=null}
+    }
+    for(const [i,{node,r}] of rows.entries()){
+      const prior=previous.get(node)
+      const dy=prior?prior.r.top-r.top:0
+      const keep=prior&&Math.abs(dy)<Math.max(220,3*r.height)
+      if(keep&&Math.abs(dy)<.5&&prior.alpha>=.99)continue
+      const delay=keep?0:(leaving.length?78:0)+Math.min(i,6)*13
+      const from=keep?'translate3d(0,'+dy+'px,0)':
+        'translate3d('+sign*(tab?36:24)+'px,5px,0) scale(.985)'
+      run(node,[{transform:from,opacity:keep?prior.alpha:0},{transform:'none',opacity:1}],
+          {duration:keep?350:315,delay,easing:ease})
+    }
+    if(tab){
+      const heading=page.querySelector('.panel-top')
+      if(heading)run(heading,[{opacity:.3,transform:'translateX('+sign*16+'px)'},{opacity:1,transform:'none'}],{duration:270,easing:ease})
+    }
+  }
+  reducedMotion.addEventListener('change',clear)
+  return {before,after,clear}
+})()
+
 function go(key) {
   if (!user) return
   if (modal.open) closeSheet()
   const order=['model','home','mine','profile']
   const direction=Math.sign(order.indexOf(key)-order.indexOf(current))
+  const previous=key==='model'?(listMotion.clear(),null):listMotion.before()
   if(current!==key)window.dispatchEvent(new Event("route-change"))
   current = key
   search = category = ''
@@ -236,7 +403,7 @@ function go(key) {
   render()
   if ($('#results')) $('#results').scrollTop = 0
   if (key === 'search') $('#query').focus()
-  if(key!=='model')revealList(direction,true)
+  if(key!=='model')listMotion.after(previous,direction,true)
   if (key==='model') window.dispatchEvent(new Event('model-open'))
 }
 
@@ -496,6 +663,7 @@ function create(cat,room=0,mark=null) {
   sheet('Сообщить о поломке', `<form id="create">
     ${mark?`<p class="marked">${icon('pin',16)} Отмечено на карте интерната: ${text(rooms[room-1][0])}</p>
     <input type="hidden" name="mx" value="${mark.x}"><input type="hidden" name="my" value="${mark.y}"><input type="hidden" name="mz" value="${mark.z}">`:''}
+    ${mark?'':scanRoomButton()}
     ${fileInput('Сфотографируйте поломку')}
     <label>Категория<select name="cat"><option value="" disabled ${cat ? '' : 'selected'}>Выберите категорию</option>${catOptions(cat)}</select></label>
     <div class="pair"><label>Корпус<select name="building">${options(buildings,building)}</select></label>
@@ -519,12 +687,13 @@ document.addEventListener('click', event => {
   if (!user) return
   if(d.status && d.status!==statusFilter){
     const direction=Math.sign(button.offsetLeft-$('.chips [aria-pressed=true]').offsetLeft)
+    const previous=listMotion.before()
     statusFilter=d.status
     for(const tab of page.querySelectorAll('[data-status]'))tab.setAttribute('aria-pressed',tab===button)
-    alignStatus(true)
     results()
+    alignStatus(true)
     $('#results').scrollTop=0
-    revealList(direction)
+    listMotion.after(previous,direction)
   }
   if (d.action) ({filters:filterSheet, notifications, clear:()=>go(current)})[d.action]?.()
   if (d.page && d.page!==current) go(d.page)

@@ -1,0 +1,16 @@
+#content .scan-room, #room-reader button {
+  min-height:44px; font-size:15px; font-weight:710; color:inherit;
+  background:var(--soft); border-radius:15px; padding:9px 12px;
+}
+#content .scan-room {width:100%;margin-bottom:4px;gap:10px}
+#content>.scan-room {margin-bottom:16px}
+#room-reader {width:min(92vw,410px);max-height:92dvh;overflow:auto;overscroll-behavior:contain;padding:16px 18px 20px;gap:14px}
+#room-reader>* {flex-shrink:0}
+#room-reader .reader-head {display:flex;align-items:center;justify-content:space-between;gap:8px}
+#room-reader h2 {margin:0;font-size:20px;line-height:1.2;letter-spacing:-.03em}
+#room-reader .reader-head button {border-radius:50%;width:44px;flex-shrink:0}
+#room-reader p {font-size:14px;margin:0;text-align:center;line-height:1.45}
+#room-reader .finder {position:relative;width:min(100%,52dvh);aspect-ratio:1;margin:auto;overflow:hidden;border-radius:20px;background:#111}
+#room-reader video {position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+#room-reader .finder::after {content:"";position:absolute;inset:10%;border-radius:16px;border:2px solid #fff;box-shadow:0 0 0 80px #0004}
+#room-reader .retry {background:var(--action);color:#171717}

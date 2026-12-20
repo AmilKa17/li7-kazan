@@ -15,7 +15,7 @@ function roomLink(id){
  return url.href
 }
 function qr(){
- sheet('QR-коды помещений','<label>Помещение<select id="qrroom">'+rooms.map(([n],i)=>option(i+1,n,1)).join('')+'</select></label><div id="qrshow"></div>')
+ sheet('QR-коды помещений',scanRoomButton()+'<label>Помещение<select id="qrroom">'+rooms.map(([n],i)=>option(i+1,n,1)).join('')+'</select></label><div id="qrshow"></div>')
  const sel=$('#qrroom')
  sel.onchange=()=>{
  const url=roomLink(sel.value),code=qrcode(0,'M')
@@ -71,8 +71,57 @@ async function load(){
  const net=await tf.loadLayersModel(tf.io.fromMemory({modelTopology,weightSpecs,weightData:data.buffer}))
  return tf.model({inputs:net.inputs,outputs:net.getLayer('conv_pw_13_relu').output})
 }
-async function vector(src){
- if(cache.has(src))return cache.get(src)
+let worker, refs, serial=0, fallback=false
+const pending=new Map(), photos=new WeakMap()
+function stopWorker(){
+ worker?.terminate()
+ worker=null
+ fallback=true
+ for(const task of pending.values())task.reject(Error('Worker stopped'))
+ pending.clear()
+}
+async function calculate(src){
+ if(refs?.[src])return refs[src].v
+ if(!fallback && location.protocol!=='file:' && window.Worker && window.createImageBitmap && window.OffscreenCanvas){
+   try {
+    if(!worker){
+     worker=new Worker('assets/vision-worker.js')
+     worker.onerror=worker.onmessageerror=stopWorker
+     worker.onmessage=({data})=>{
+      if(data.refs){refs=data.refs;return}
+      const job=pending.get(data.id)
+      pending.delete(data.id)
+      if(data.error)job?.reject(Error('Image'))
+      else job?.resolve(data.vector)
+     }
+    }
+    const id=++serial
+    return await new Promise((resolve,reject)=>{
+     pending.set(id,{resolve,reject})
+     worker.postMessage({id,src:new URL(src,document.baseURI).href})
+    })
+   }catch(e){if(worker)throw e;fallback=true}
+ }
+ const v=await localVector(src)
+ refs=liNet.refs
+ return v
+}
+function vector(src){
+ if(refs?.[src])return Promise.resolve(refs[src].v)
+ if(!cache.has(src)){
+  if(cache.size>=128)cache.delete(cache.keys().next().value)
+  cache.set(src,calculate(src).catch(err=>{cache.delete(src);throw err}))
+ }
+ return cache.get(src)
+}
+function photoVector(file){
+ if(!photos.has(file)){
+  const url=URL.createObjectURL(file)
+  photos.set(file,calculate(url).catch(err=>{photos.delete(file);throw err}).finally(()=>URL.revokeObjectURL(url)))
+ }
+ return photos.get(file)
+}
+async function localVector(src){
  const net=await (model??=load())
  if(liNet.refs[src])return liNet.refs[src].v
  const image=new Image();image.src=src
@@ -80,7 +129,7 @@ async function vector(src){
  const canvas=document.createElement('canvas');canvas.width=canvas.height=224
  canvas.getContext('2d').drawImage(image,0,0,224,224)
  const v=tf.tidy(()=>{const z=net.predict(tf.browser.fromPixels(canvas).toFloat().div(127.5).sub(1).expandDims()).mean([1,2]);return Array.from(z.div(z.norm().maximum(.0001)).dataSync())})
- cache.set(src,v);return v
+ return v
 }
 const dot=(a,b)=>a.reduce((s,v,i)=>s+v*b[i],0)
 const words=s=>new Set(s.toLowerCase().replace(/ё/g,'е').split(/[^а-яa-z0-9]+/).filter(w=>w.length>=3).map(w=>w.slice(0,5)))
@@ -103,13 +152,13 @@ window.assist=form=>{
  const el=form.elements,out=form.querySelector('.suggest')
  let manual=!!el.cat.value,timer,seq=0,lastFile,visual
  const run=async()=>{
+ if(!form.isConnected)return
  const id=++seq,file=el.photo?.files[0],title=el.title.value.toLowerCase(),tokens=words(title)
  let unavailable=false
  if(file!==lastFile){lastFile=file;visual=null}
  if(file&&!visual&&file.size<=15728640){
  out.textContent='Сравниваем фото…'
- const url=URL.createObjectURL(file)
- try{const result=await vector(url);if(id!==seq)return;visual=result}catch{unavailable=true}finally{cache.delete(url);URL.revokeObjectURL(url)}
+ try{const result=await photoVector(file);if(id!==seq)return;visual=result}catch{unavailable=true}
  }
  if(!form.isConnected||id!==seq)return
  let best=0,cat='',matches=[]
@@ -118,7 +167,7 @@ window.assist=form=>{
  if(confidence>.48){cat=label;best=confidence}
  }
  for(const [k,re] of Object.entries(lex))if(re.test(title)){cat=k;best=.95;break}
- if(visual)for(const ref of Object.values(liNet.refs)){
+ if(visual)for(const ref of Object.values(refs)){
  const score=dot(visual,ref.v)
  if(score>.57&&score>best&&!(best===.95&&title)){best=score;cat=ref.cat}
  }

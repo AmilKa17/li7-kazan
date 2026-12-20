@@ -147,5 +147,27 @@ export default {
       const smtp=err&&err.smtp
       return json({error:'send failed',smtp:smtp||0},502)
     }
+  },
+  async queue(batch,env){
+    for(const message of batch.messages){
+      let payload=message.body
+      if(typeof payload==='string'){
+        try{payload=JSON.parse(payload)}catch{payload=null}
+      }
+      const id=String(payload?.id||'')
+      const to=String(payload?.to||'').trim().toLowerCase()
+      const subject=String(payload?.subject||'').trim()
+      const text=String(payload?.text||'')
+      const html=String(payload?.html||'')
+      try{
+        if(!id||!validEmail(to)||!subject||!text)throw Error('bad mail')
+        await smtpSend(env,{to,subject,text,html})
+        await env.LI7_MAIL.put(id,'ok',{expirationTtl:120})
+        message.ack()
+      }catch{
+        if(id)await env.LI7_MAIL.put(id,'fail',{expirationTtl:120})
+        message.ack()
+      }
+    }
   }
 }

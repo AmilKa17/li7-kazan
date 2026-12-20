@@ -2,3 +2,13 @@ name = "li7-mail-relay"
 main = "src/index.js"
 compatibility_date = "2026-12-01"
 workers_dev = true
+
+[[kv_namespaces]]
+binding = "LI7_MAIL"
+id = "454abce85a6847d58f542b44b0305fdc"
+
+[[queues.consumers]]
+queue = "li7-mail"
+max_batch_size = 1
+max_batch_timeout = 0
+max_retries = 2

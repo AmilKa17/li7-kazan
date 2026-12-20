@@ -69,10 +69,10 @@ body { background:white }
 .chips { margin-top:8px;padding-bottom:10px }
 .chips button { color:#4b5971;background:#f1f4f8;min-height:38px;padding-inline:13px }
 .chips [aria-pressed=true] { background:transparent;color:#1a1a1a }
-#results .row { gap:14px;padding-block:15px }
-#results .row img { width:clamp(66px,6vw,86px);height:clamp(70px,6.5vw,88px);border-radius:16px }
-#results .row+.row:before { left:calc(clamp(66px,6vw,86px) + 14px) }
-#results .row small { font-size:12px;line-height:1.42 }
+:is(#results,.row-exit) .row { gap:14px;padding-block:15px }
+:is(#results,.row-exit) .row img { width:clamp(66px,6vw,86px);height:clamp(70px,6.5vw,88px);border-radius:16px }
+:is(#results,.row-exit) .row+.row:before { left:calc(clamp(66px,6vw,86px) + 14px) }
+:is(#results,.row-exit) .row small { font-size:12px;line-height:1.42 }
 .row .meta { margin-top:7px }
 .state { border-radius:7px;padding:3px 7px;font-size:11px;letter-spacing:0 }
 .state:before { width:6px;height:6px }
@@ -98,8 +98,8 @@ footer:before { background:linear-gradient(transparent,white 90%) }
 @media(max-width:360px){
   .heading h1 { font-size:21px }
   .heading .filter { font-size:12px }
-  #results .row { gap:10px }
-  #results .row>svg { display:none }
+  :is(#results,.row-exit) .row { gap:10px }
+  :is(#results,.row-exit) .row>svg { display:none }
 }
 #auth-error,#form-error,.late { color:#bc332c!important }
 #form-error:not(:empty) { padding:0 48px 10px var(--pad);font-size:14px }

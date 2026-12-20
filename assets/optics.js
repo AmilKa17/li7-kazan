@@ -134,54 +134,77 @@
   gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE)
   gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,levels?gl.LINEAR_MIPMAP_LINEAR:gl.LINEAR)
   gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR)
+  let allocated=false
   return {ctx,resize(w,h,dpr){
+   allocated=false
    buffer.width=w;buffer.height=h;ctx.setTransform(dpr,0,0,dpr,0,0)
   },upload(){
    gl.activeTexture(gl.TEXTURE0+index)
    gl.bindTexture(gl.TEXTURE_2D,tex)
-   gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,buffer)
+   if(allocated)gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,gl.RGBA,gl.UNSIGNED_BYTE,buffer)
+   else{gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,buffer);allocated=true}
    if(levels)gl.generateMipmap(gl.TEXTURE_2D)
   }}
  }
- function paintIcons(ctx,rect,buttons){
+ let iconFont=''
+ function drawGlyph(ctx,node,inked,filled){
+  const offset=inked?parseFloat(getComputedStyle(node).strokeDashoffset):0
+  if(offset>0&&offset<=1){const length=node.glassLength??=node.getTotalLength();ctx.setLineDash([length,length]);ctx.lineDashOffset=length*offset}
+  else ctx.setLineDash([])
+  ctx.globalAlpha=1
+  const val=k=>+node.getAttribute(k)
+  if(node.tagName==='path'){
+    const path=node.glassPath??=new Path2D(node.getAttribute('d'))
+    ctx.stroke(path)
+    if(node.matches('.fav')){ctx.globalAlpha=inked?parseFloat(getComputedStyle(node).fillOpacity):filled; if(ctx.globalAlpha)ctx.fill(path); ctx.globalAlpha=1}
+  }else{
+   ctx.beginPath()
+   if(node.tagName==='circle')ctx.arc(val('cx'),val('cy'),val('r'),0,Math.PI*2)
+   if(node.tagName==='rect')ctx.roundRect(val('x'),val('y'),val('width'),val('height'),val('rx'))
+   ctx.stroke()
+  }
+ }
+ function paintIcons(ctx,rect,buttons,fresh){
   ctx.clearRect(0,0,rect.width,rect.height)
   ctx.globalAlpha=1
   ctx.strokeStyle=ctx.fillStyle='#fff'
+  if(!iconFont)iconFont='565 10.5px '+(getComputedStyle(document.body).fontFamily||'Manrope,sans-serif')
+  const ratio=ctx.canvas.width/rect.width
   for(const btn of buttons){
    if(btn.hidden)continue
-   const svg=btn.querySelector('svg'),s=svg.getBoundingClientRect()
-   ctx.save();ctx.translate(s.left-rect.left,s.top-rect.top);ctx.scale(s.width/24,s.height/24)
+   const svg=btn.querySelector('svg')
+   if(!svg)continue
+   const inked=btn.classList.contains('ink')||btn.classList.contains('fold')||btn.classList.contains('unfill')
+   const filled=btn.dataset.page==='mine'&&btn.getAttribute('aria-current')==='page'?1:0
    ctx.lineJoin=ctx.lineCap='round';ctx.lineWidth=btn.matches('.add')?1.95:1.82
-   for(const node of svg.children){
-    const ctm=node.getScreenCTM()
-    if(!ctm)continue
-    ctx.save()
-    const ratio=ctx.canvas.width/rect.width
-    ctx.setTransform(ratio*ctm.a,ratio*ctm.b,ratio*ctm.c,ratio*ctm.d,ratio*(ctm.e-rect.left),ratio*(ctm.f-rect.top))
-    const offset=parseFloat(getComputedStyle(node).strokeDashoffset)
-    if(offset>0&&offset<=1){const length=node.getTotalLength();ctx.setLineDash([length,length]);ctx.lineDashOffset=length*offset}
-    ctx.globalAlpha=1
-    const val=k=>+node.getAttribute(k)
-    if(node.tagName==='path'){
-      const path=new Path2D(node.getAttribute('d'))
-      ctx.stroke(path)
-      if(node.matches('.fav')){ctx.globalAlpha=parseFloat(getComputedStyle(node).fillOpacity);ctx.fill(path)}
+   if(inked){
+    for(const node of svg.children){
+     const ctm=node.getScreenCTM()
+     if(!ctm)continue
+     ctx.save()
+     ctx.setTransform(ratio*ctm.a,ratio*ctm.b,ratio*ctm.c,ratio*ctm.d,ratio*(ctm.e-rect.left),ratio*(ctm.f-rect.top))
+     drawGlyph(ctx,node,true,filled)
+     ctx.restore()
     }
-    else{
-     ctx.beginPath()
-     if(node.tagName==='circle')ctx.arc(val('cx'),val('cy'),val('r'),0,Math.PI*2)
-     if(node.tagName==='rect')ctx.roundRect(val('x'),val('y'),val('width'),val('height'),val('rx'))
-     ctx.stroke()
+   }else{
+    if(fresh||!svg.glassBox){
+     const s=svg.getBoundingClientRect()
+     svg.glassBox={l:s.left-rect.left,t:s.top-rect.top,sx:s.width/24,sy:s.height/24}
     }
+    const s=svg.glassBox
+    ctx.save();ctx.translate(s.l,s.t);ctx.scale(s.sx,s.sy)
+    for(const node of svg.children)drawGlyph(ctx,node,false,filled)
     ctx.restore()
    }
-   ctx.restore()
    const caption=btn.querySelector('span')
    if(caption){
-    const t=caption.getBoundingClientRect()
+    if(fresh||!caption.glassBox){
+     const t=caption.getBoundingClientRect()
+     caption.glassBox={x:t.left+t.width/2-rect.left,y:t.top+t.height/2-rect.top+.45}
+    }
     ctx.textAlign='center';ctx.textBaseline='middle'
-    ctx.font='565 10.5px '+getComputedStyle(caption).fontFamily
-    ctx.fillText(caption.textContent,t.left+t.width/2-rect.left,t.top+t.height/2-rect.top+.45)
+    ctx.font=iconFont
+    ctx.fillText(caption.textContent,caption.glassBox.x,caption.glassBox.y)
    }
   }
  }
@@ -191,13 +214,18 @@
    const frame=img.getBoundingClientRect(),r=document.querySelector('#optics').getBoundingClientRect()
    if(!frame.width||!r.width)return
    const fx=img.width/frame.width,fy=img.height/frame.height
-   under.width=r.width;under.height=r.height
+   if(under.width!==Math.round(r.width)||under.height!==Math.round(r.height)){under.width=Math.round(r.width);under.height=Math.round(r.height)}
    under.getContext('2d').drawImage(img,(r.x-frame.x)*fx,(r.y-frame.y)*fy,r.width*fx,r.height*fy,0,0,r.width,r.height)
    window.liquid.refresh()
  }
  // Replay only the portion of visible rows below the dock, without capturing the document.
  function paintUnder(ctx,rect){
-  ctx.fillStyle=getComputedStyle(document.body).backgroundColor||'#f7f7f5'
+  const theme=document.documentElement.dataset.theme||''
+  if(paintUnder.theme!==theme||!paintUnder.fill){
+   paintUnder.fill=getComputedStyle(document.body).backgroundColor||'#f7f7f5'
+   paintUnder.styles=new WeakMap();paintUnder.theme=theme
+  }
+  ctx.fillStyle=paintUnder.fill
   ctx.fillRect(0,0,rect.width,rect.height)
   if(document.body.dataset.tab==='model'){
    if(under.width){ctx.drawImage(under,0,0,rect.width,rect.height);return}
@@ -212,8 +240,17 @@
   const list=document.querySelector('#results')
   if(!list||list.offsetHeight===0)return
   ctx.globalAlpha=.65
-  const rows=list.querySelectorAll('.row,.choice,.info,.source')
-  for(const el of rows){
+  const rows=list.children
+  const styleCache=paintUnder.styles||(paintUnder.styles=new WeakMap())
+  // Only measure rows that can intersect the lens, even on a long scrolled list.
+  let lo=0,hi=rows.length
+  while(lo<hi){
+   const mid=(lo+hi)>>1
+   if(rows[mid].getBoundingClientRect().bottom<rect.top)lo=mid+1
+   else hi=mid
+  }
+  for(let i=lo;i<rows.length;i++){
+   const el=rows[i]
    const box=el.getBoundingClientRect()
    if(box.top>rect.bottom)break
    if(box.bottom<rect.top)continue
@@ -227,8 +264,9 @@
    }
    for(const item of el.querySelectorAll('b,small,.state,.votes,span.initial,.source')){
     const r=item.getBoundingClientRect()
-    const st=getComputedStyle(item)
-    ctx.font=st.fontWeight+' '+st.fontSize+' '+st.fontFamily
+    let st=styleCache.get(item)
+    if(!st){const css=getComputedStyle(item);st={font:css.fontWeight+' '+css.fontSize+' '+css.fontFamily,color:css.color};styleCache.set(item,st)}
+    ctx.font=st.font
     ctx.fillStyle=st.color;ctx.textBaseline='middle'
     ctx.fillText(item.textContent,r.left-rect.left,r.top+r.height/2-rect.top,r.width)
    }
@@ -254,9 +292,15 @@
   const bg=texture(gl,prog,'page',0,true),ink=texture(gl,prog,'ink',1,false)
   gl.uniform1f(gl.getUniformLocation(prog,'dockInk'),1)
   dock.prepend(canvas)
-  nav.addEventListener('animationstart',()=>refresh(650))
+  let iconsChanging=false,iconTimer
+  nav.addEventListener('animationstart',()=>{
+   iconsChanging=true
+   clearTimeout(iconTimer)
+   iconTimer=setTimeout(()=>{iconsChanging=false;refresh()},540)
+   wake()
+  })
   const initial=Math.max(0,buttons.findIndex(b=>b.hasAttribute('aria-current')))
-  let scrolling=false,active=initial,frame=0,last=0,dirty=true,rect,cell,width,dpr,hold=null,redrawUntil=0,lightX=-.15,lightY=0
+  let scrolling=false,active=initial,frame=0,last=0,dirty=true,rect,cell,width,dpr,hold=null,lightX=-.15,lightY=0
   const spring=(x=0)=>({x,v:0,goal:x})
   const cursor=spring(initial),tail=spring(initial),pressure=spring(),merge=spring()
   function tick(s,rate,damping,dt){
@@ -281,7 +325,7 @@
     rect=canvas.getBoundingClientRect()
     if(!rect.width)return
     width=nav.offsetWidth;cell=(width-8)/4
-    dpr=Math.max(2,Math.min(devicePixelRatio,2.5))
+    dpr=Math.max(1.25,Math.min(devicePixelRatio,2))
     const w=Math.round(rect.width*dpr),h=Math.round(rect.height*dpr)
     if(canvas.width!==w||canvas.height!==h){
      canvas.width=w;canvas.height=h
@@ -295,13 +339,13 @@
    }
    // Measure in the moving footer's coordinate space, including desktop transitions.
    const moving=!motion.matches && (hold || a || b || c)
-   const refract=!!moving && buttons.every(btn=>btn.querySelector('svg')&&btn.querySelector('span')&&btn.offsetWidth)
-   if(refract||dirty||dock.classList.contains('bending')){
-    if(refract)paintIcons(ink.ctx,canvas.getBoundingClientRect(),buttons)
+   const refract=!!moving && cell>0
+   if(dirty || refract!==dock.classList.contains('bending') || (refract&&iconsChanging)){
+    if(refract)paintIcons(ink.ctx,rect,buttons,dirty||iconsChanging)
     else ink.ctx.clearRect(0,0,rect.width,rect.height)
     ink.upload()
    }
-   if(dirty||scrolling){paintUnder(bg.ctx,canvas.getBoundingClientRect());bg.upload();scrolling=false}
+   if(dirty||scrolling){paintUnder(bg.ctx,rect);bg.upload();scrolling=false}
    dirty=false
    gl.uniform1f(loc.x,12+cell*(cursor.x+.5))
    gl.uniform1f(loc.tail,12+cell*(tail.x+.5))
@@ -311,13 +355,13 @@
    gl.drawArrays(gl.TRIANGLES,0,3)
    dock.classList.add('live')
    dock.classList.toggle('bending',refract)
-   if(a||b||c||m||now<redrawUntil)wake()
+   if(a||b||c||m||(refract&&iconsChanging))wake()
    else last=0
   }
   function wake(){
    if(!frame)frame=requestAnimationFrame(draw)
   }
-  function refresh(time=0){dirty=true;redrawUntil=Math.max(redrawUntil,performance.now()+time);wake()}
+  function refresh(){dirty=true;wake()}
   function select(index){
    if(active===index&&!hold)return
    active=index
@@ -369,13 +413,15 @@
   add.onpointerup=add.onpointerleave=add.onpointercancel=()=>{merge.goal=0;wake()}
   dock.addEventListener('pointermove',e=>{if(!hold&&!motion.matches)pointer(e)})
   document.addEventListener('scroll',e=>{if(e.target.id==='results'){scrolling=true;wake()}},true)
-  document.addEventListener('load',e=>{if(e.target.matches?.('#results img'))refresh(100)},true)
+  document.addEventListener('load',e=>{if(e.target.matches?.('#results img')){scrolling=true;wake()}},true)
+  nav.addEventListener('transitionend',e=>{if(e.target===nav)refresh()})
+  dock.parentElement.addEventListener('transitionend',e=>{if(e.target===dock.parentElement)refresh()})
   new ResizeObserver(()=>refresh()).observe(dock)
   new ResizeObserver(()=>refresh()).observe(add)
   new MutationObserver(()=>refresh()).observe(add,{attributes:true,attributeFilter:['hidden']})
   document.fonts.ready.then(()=>refresh())
   solid.addEventListener('change',()=>refresh())
-  canvas.addEventListener('webglcontextlost',()=>dock.classList.remove('live'))
+  canvas.addEventListener('webglcontextlost',()=>dock.classList.remove('live','bending'))
   window.liquid={select,refresh};refresh()
  }
  window.addEventListener('DOMContentLoaded',()=>{try{init()}catch(e){console.warn('Системная навигация',e)}})
@@ -449,7 +495,7 @@
  addEventListener('DOMContentLoaded',()=>{
   if(matchMedia('(prefers-reduced-transparency: reduce), (forced-colors: active)').matches)return
   defs=svg('defs',{},svg('svg',{width:0,height:0,'aria-hidden':'true',style:'position:absolute;pointer-events:none'},document.body))
-  window.paintControls=update
+  window.paintControls=paint
   document.addEventListener('pointermove',e=>{
    const el=e.target.closest?.('#bell, #tools button, #spatial button, #search, .close')
    if(!el||matchMedia('(prefers-reduced-motion: reduce)').matches)return

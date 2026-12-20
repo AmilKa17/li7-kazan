@@ -1,7 +1,7 @@
 const humanTime=ms=>new Date(ms).toLocaleString('ru-RU',{timeZone:'Europe/Moscow',dateStyle:'short',timeStyle:'short'})
 const humanDay=iso=>iso.split('-').reverse().join('.')
 const roomFloor=id=>[1,6,7,8,9,10,14].includes(id)?2:1
-let directory=[], requestId=0, saving=false
+let directory=[], requestId=0, saving=false, previousState
 
 async function api(path,body,method=body?'POST':'GET'){
   const headers={'X-LI7':'1'}
@@ -22,10 +22,12 @@ function showError(e){
   else toast(e.message)
 }
 function signOut(){
+  previousState=null
   requestId++
   if(choices.open)choices.close()
   if(modal.open)modal.close()
   content.replaceChildren()
+  rowPool.clear();listMotion.clear();renderChrome.role=null;profile.view=null;profile.key=''
   user=null
   role=-1
   tickets=[];workers=[];updates=[];directory=[]
@@ -73,7 +75,13 @@ async function sync(quiet=false){
   const seq=++requestId
   const data=await api('/state')
   if(seq!==requestId)return
+  if(!window.demoState){
+    const snapshot=JSON.stringify(data)
+    if(quiet&&snapshot===previousState)return
+    previousState=snapshot
+  }
   const changed=user&&user.id!==data.user.id
+  if(changed){rowPool.clear();listMotion.clear()}
   user=data.user
   role=user.role
   today=data.today
@@ -91,6 +99,7 @@ async function sync(quiet=false){
     }
   }
   window.dispatchEvent(new Event('tickets-changed'))
+  requestAnimationFrame(()=>requestAnimationFrame(warmProfile))
 }
 const osTheme=matchMedia('(prefers-color-scheme: dark)')
 let themeMode='auto'
@@ -113,8 +122,11 @@ document.addEventListener('click',e=>{
   window.themeLens?.(document.querySelector(".themes"))
 })
 applyTheme()
-function profile(){
-  page.innerHTML=`<section class="profiles"><h1>Аккаунт ЛИ7</h1>
+function buildProfile(){
+  const key=[user.id,role,user.name,user.job,myList().length,themeMode].join('|')
+  if(profile.view&&profile.key===key)return
+  const wrap=document.createElement('div')
+  wrap.innerHTML=`<section class="profiles"><h1>Аккаунт ЛИ7</h1>
     <div class="identity"><i class="initial">${text(user.name[0].toUpperCase())}</i><span><b>${text(user.name)}</b><small>${roles[role]}${user.job?' · '+text(user.job):''}</small></span></div>
     ${role===3?`<p>${user.cats.map(c=>categories[c]).join(', ')}<br>${user.zones.map(i=>buildings[i]).join(', ')} · ${user.level?user.level+' этаж':'все этажи'}</p>`:''}
     ${role===2?`<button class="row" data-tool="report">${icon('chart')}<span><b>Аналитика лицея</b><small>Статистика, отзывы, Excel и PDF</small></span>${icon('right',17)}</button>
@@ -129,6 +141,18 @@ function profile(){
       ${Object.entries({auto:'Система',light:'Светлая',night:'Тёмная'}).map(([m,title])=>`<button data-mode="${m}" aria-pressed="${m===themeMode}">${title}</button>`).join('')}
     </div>
     <button class="row" data-tool="exit">Выйти из аккаунта</button></section>`
+  profile.view=wrap.firstElementChild
+  profile.key=key
+}
+function warmProfile(){
+  if(!user)return
+  buildProfile()
+  window.themeLens?.warm?.()
+}
+function profile(){
+  buildProfile()
+  if(page.firstElementChild!==profile.view)page.replaceChildren(profile.view)
+  profile.view.querySelectorAll('button[data-mode]').forEach(el=>el.setAttribute('aria-pressed',el.dataset.mode===themeMode))
   window.themeLens?.($(".themes"))
 }
 async function notifications(){
@@ -273,7 +297,9 @@ document.addEventListener('submit',async event=>{
   if(form.id==='filters'){
     statusFilter=values.status;category=values.category;selectedBuilding=Number(values.block)
     levelFilter=selectedBuilding===3?0:Number(values.level)
+    const previous=listMotion.before()
     closeSheet();render();$('#results').scrollTop=0
+    listMotion.after(previous,1)
     return
   }
   saving=true

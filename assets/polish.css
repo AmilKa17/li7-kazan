@@ -35,7 +35,7 @@ nav:not(.live) button[aria-current]{color:#0566db}
 .chips button:before{content:"";position:absolute;inset:-1px;border-radius:inherit;background:linear-gradient(165deg,#ffffffda,#ecf2facc);box-shadow:var(--raised);z-index:-1;transition:opacity .2s}
 .chips button[aria-pressed=true]:before{opacity:0}
 .chips>i{position:absolute;left:0;top:3px;height:38px;border-radius:25px;pointer-events:none;background:linear-gradient(155deg,#fffef6,#fff2ac 68%,#fff5cd);box-shadow:inset 0 1px 2px #fff,inset 0 -2px 6px #ceaf3540,0 2px 6px #1415131f}
-.chips>i.sliding{transition:transform .39s cubic-bezier(.22,.91,.26,1.05),width .34s var(--ease)}
+.chips>i{transform-origin:0 50%}
 .chips button:not([aria-pressed=true]):before{opacity:.68}
 .theme-label{font-size:15px;margin:26px 0 10px}
 .themes{display:flex;padding:4px;background:var(--soft);border-radius:16px;margin-bottom:24px}
@@ -154,3 +154,17 @@ body.guest header .brand{pointer-events:auto}
 
 nav.live.bending button:not(:focus-visible)>svg,nav.live.bending button:not(:focus-visible)>span{opacity:0}
 nav.switch,nav.switch button{touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+
+#page{position:relative}
+.departures{position:absolute;inset:0;pointer-events:none;overflow:hidden;contain:strict;z-index:1}
+.departures *{pointer-events:none;transition:none!important}
+#results{overflow-anchor:none;overflow-x:hidden;contain:content}
+.row{contain:layout paint}
+@media (max-width:760px) and (prefers-reduced-motion:no-preference){
+  body[data-tab=model] main{visibility:hidden;transform:translateX(-28px);transition:opacity .21s var(--ease),transform .3s var(--ease),visibility 0s .3s}
+  body:not([data-tab=model]) main{transition:opacity .22s var(--ease),transform .32s var(--ease)}
+}
+.gallery-viewport{position:relative;overflow:hidden;border-radius:16px}
+.gallery-viewport img{display:block;width:100%;object-fit:contain;max-height:61dvh}
+.leaving-photo{position:absolute;inset:0;pointer-events:none}
+.gallery-viewport .leaving-photo{height:100%}

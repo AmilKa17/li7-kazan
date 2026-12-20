@@ -1,13 +1,22 @@
 import tls from 'node:tls'
-import {randomInt} from 'node:crypto'
+import {randomInt,randomUUID} from 'node:crypto'
 
 function relayReady(){
   return Boolean(process.env.MAIL_RELAY_URL?.trim()&&process.env.MAIL_RELAY_SECRET?.trim())
 }
 
+function queueReady(){
+  return Boolean(
+    process.env.CLOUDFLARE_ACCOUNT_ID?.trim()&&
+    process.env.CLOUDFLARE_API_TOKEN?.trim()&&
+    process.env.CLOUDFLARE_QUEUE_ID?.trim()&&
+    process.env.CLOUDFLARE_KV_ID?.trim()
+  )
+}
+
 export function mailReady(){
   if(process.env.LI7_MAIL_MOCK==='1')return true
-  if(relayReady())return true
+  if(queueReady()||relayReady())return true
   return Boolean(process.env.SMTP_HOST?.trim()&&process.env.SMTP_USER?.trim()&&process.env.SMTP_PASS?.trim())
 }
 
@@ -61,6 +70,32 @@ async function command(socket,line,ok){
     throw err
   }
   return reply
+}
+
+async function queueSend({to,subject,text,html}){
+  const account=process.env.CLOUDFLARE_ACCOUNT_ID.trim()
+  const token=process.env.CLOUDFLARE_API_TOKEN.trim()
+  const queue=process.env.CLOUDFLARE_QUEUE_ID.trim()
+  const kv=process.env.CLOUDFLARE_KV_ID.trim()
+  const id=randomUUID()
+  const headers={authorization:`Bearer ${token}`,'content-type':'application/json'}
+  const pushed=await fetch(`https://api.cloudflare.com/client/v4/accounts/${account}/queues/${queue}/messages`,{
+    method:'POST',
+    headers,
+    body:JSON.stringify({body:{id,to,subject,text,html},content_type:'json'})
+  })
+  if(!pushed.ok)throw Error(`queue ${pushed.status}`)
+  const resultUrl=`https://api.cloudflare.com/client/v4/accounts/${account}/storage/kv/namespaces/${kv}/values/${id}`
+  for(let i=0;i<30;i++){
+    await new Promise(resolve=>setTimeout(resolve,500))
+    const got=await fetch(resultUrl,{headers:{authorization:`Bearer ${token}`}})
+    if(got.status===404)continue
+    if(!got.ok)throw Error(`kv ${got.status}`)
+    const value=(await got.text()).trim()
+    if(value==='ok')return
+    if(value==='fail')throw Error('queue send failed')
+  }
+  throw Error('queue timeout')
 }
 
 async function relaySend({to,subject,text,html}){
@@ -147,7 +182,8 @@ export async function sendVerifyMail({to,name,code}){
   }
   if(!mailReady())throw Object.assign(Error('Почта на сервере не настроена'),{status:502})
   try{
-    if(relayReady())await relaySend({to,subject,text,html})
+    if(queueReady())await queueSend({to,subject,text,html})
+    else if(relayReady())await relaySend({to,subject,text,html})
     else await smtpSend({to,subject,text,html})
   }catch(err){
     const msg=String(err.message||'')

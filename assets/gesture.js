@@ -9,7 +9,7 @@
      count=0
      const stamp=new Date(document.querySelector('meta[name=build]').content)
      const fmt=options=>new Intl.DateTimeFormat('ru-RU',{timeZone:'Europe/Moscow',...options}).format(stamp)
-     sheet('Наш лицей', '<dl class="build-info"><dt>Версия</dt><dd>11.0.0</dd><dt>Дата сборки</dt><dd>'+fmt({dateStyle:'long'})+'</dd><dt>Время сборки</dt><dd>'+fmt({timeStyle:'medium'})+' · Казань</dd></dl>')
+     sheet('Наш лицей', '<dl class="build-info"><dt>Версия</dt><dd>12.0.0</dd><dt>Дата сборки</dt><dd>'+fmt({dateStyle:'long'})+'</dd><dt>Время сборки</dt><dd>'+fmt({timeStyle:'medium'})+' · Казань</dd></dl>')
    }else timer=setTimeout(()=>{count=0;if(user&&current!=='home')go('home')},375)
  })
  let drag=null,ignore=false

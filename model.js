@@ -6,51 +6,37 @@ let walkToken=0
 let galleryToken=0
 let walkSwiped=false
 const walk=$('#walk')
-const photoReady=new Map()
 function roomTitle(id){return rooms[id-1]?.[0]||'Лицей'}
 function photoSrc(id){return `assets/render-${id}.jpg`}
-function ensurePhoto(id){
-  if(!photoReady.has(id)){
-    photoReady.set(id,new Promise(resolve=>{
-      const image=new Image()
-      image.decoding='async'
-      const done=()=>resolve()
-      image.onload=done
-      image.onerror=done
-      image.src=photoSrc(id)
-      if(image.complete)done()
-    }))
+// Decode only the image that will actually become visible.
+async function swapPhoto(img,id,direction,valid){
+  const next=new Image()
+  next.src=photoSrc(id)
+  await next.decode().catch(()=>{})
+  if(!valid()||!img.isConnected||!next.naturalWidth)return
+  img.getAnimations().forEach(a=>a.cancel())
+  const existing=img.parentElement.querySelector('.leaving-photo')
+  existing?.remove()
+  if(!reducedMotion.matches&&img.complete&&img.naturalWidth){
+    const old=img.cloneNode()
+    old.removeAttribute('id')
+    old.className='leaving-photo'
+    old.setAttribute('aria-hidden','true')
+    img.after(old)
+    const timing={duration:320,easing:'cubic-bezier(.22,.74,.18,1)'}
+    old.animate([{transform:'none',opacity:1},{transform:'translateX('+(-direction*13)+'%)',opacity:0}],timing).onfinish=()=>old.remove()
+    img.animate([{transform:'translateX('+(direction*15)+'%)',opacity:.25},{transform:'none',opacity:1}],timing)
   }
-  return photoReady.get(id)
+  img.src=next.src
+  img.alt=roomTitle(id)
 }
-gallery.forEach(ensurePhoto)
 async function changeView(offset){
   walkIndex=(walkIndex+offset+gallery.length)%gallery.length
   const id=gallery[walkIndex]
   const token=++walkToken
   walk.querySelector('b').textContent=roomTitle(id)
-  await ensurePhoto(id)
-  if(token!==walkToken)return
-  const img=walk.querySelector('img')
-  if(!img)return
-  const src=photoSrc(id)
-  if(img.getAttribute('src')===src)return
-  img.getAnimations().forEach(animation=>animation.cancel())
-  if(reducedMotion.matches){
-    img.style.opacity=''
-    img.src=src
-    return
-  }
-  const hide=img.animate([{opacity:1},{opacity:0}],{duration:140,easing:'ease',fill:'forwards'})
-  await hide.finished.catch(()=>{})
-  if(token!==walkToken){hide.cancel();img.style.opacity='';return}
-  img.src=src
-  await img.decode().catch(()=>{})
-  if(token!==walkToken){hide.cancel();img.style.opacity='';return}
-  hide.cancel()
-  const show=img.animate([{opacity:0,scale:1.02},{opacity:1,scale:1}],{duration:420,easing:'cubic-bezier(.22,1,.36,1)',fill:'forwards'})
-  await show.finished.catch(()=>{})
-  if(token===walkToken){show.cancel();img.style.opacity=''}
+  await swapPhoto(walk.querySelector('img:not(.leaving-photo)'),id,Math.sign(offset),()=>token===walkToken)
+
 }
 for(const button of walk.querySelectorAll('[data-move]')){
   button.type='button'
@@ -100,6 +86,7 @@ function bindGalleryControls(){
   next.onclick=()=>showGallery(galleryIndex+1)
 }
 async function showGallery(index) {
+  const direction=index<galleryIndex?-1:1
   galleryIndex=(index+gallery.length)%gallery.length
   const id = gallery[galleryIndex]
   const title=`Галерея ЛИ7 · ${galleryIndex+1} / ${gallery.length}`
@@ -107,32 +94,13 @@ async function showGallery(index) {
   if(modal.open&&current&&$('#sheet-title')?.textContent.startsWith('Галерея')){
     const token=++galleryToken
     $('#sheet-title').textContent=title
-    current.parentElement.querySelector('.gallery-controls b').textContent=roomTitle(id)
+    content.querySelector('.gallery-controls b').textContent=roomTitle(id)
     bindGalleryControls()
-    await ensurePhoto(id)
-    if(token!==galleryToken)return
-    current.getAnimations().forEach(animation=>animation.cancel())
-    if(reducedMotion.matches){
-      current.style.opacity=''
-      current.src=photoSrc(id)
-      current.alt=roomTitle(id)
-      return
-    }
-    const hide=current.animate([{opacity:1},{opacity:0}],{duration:120,easing:'ease',fill:'forwards'})
-    await hide.finished.catch(()=>{})
-    if(token!==galleryToken){hide.cancel();current.style.opacity='';return}
-    current.src=photoSrc(id)
-    current.alt=roomTitle(id)
-    await current.decode().catch(()=>{})
-    if(token!==galleryToken){hide.cancel();current.style.opacity='';return}
-    hide.cancel()
-    const show=current.animate([{opacity:0},{opacity:1}],{duration:220,easing:'cubic-bezier(.22,1,.36,1)',fill:'forwards'})
-    await show.finished.catch(()=>{})
-    if(token===galleryToken){show.cancel();current.style.opacity=''}
+    await swapPhoto(current,id,direction,()=>token===galleryToken)
     return
   }
   sheet(title,`
-    <img id="gallery-image" src="${photoSrc(id)}" alt="${roomTitle(id)}">
+    <div class="gallery-viewport"><img id="gallery-image" src="${photoSrc(id)}" alt="${roomTitle(id)}"></div>
     <div class="gallery-controls"><button id="prev" aria-label="Назад">${icon('back')}</button>
     <b>${roomTitle(id)}</b><button id="next" aria-label="Далее">${icon('arrow')}</button></div>`)
   bindGalleryControls()
@@ -176,10 +144,10 @@ async function startModel(){
     rotateSpeed:.78,panSpeed:.85,enableDamping:!reducedMotion.matches,dampingFactor:.08})
   const keys=new Set(),coord=(x,y,z)=>new T.Vector3(x,z,-y)
   const mobile=navigator.maxTouchPoints>0||innerWidth<800
-  const url=window.embeddedMap||new URL('assets/lyceum.glb',document.baseURI).href
+  const url=location.protocol==='file:'&&window.embeddedMap||new URL('assets/lyceum.glb',document.baseURI).href
   const renderer={clippingPlanes:[],shadowMap:{needsUpdate:true}}
   let worker,driver,rest,rendering=false,latest=null,loaded=false,request=0,pendingHit
-  let settleTimer,frameStart=0,ratio=mobile?1:1.25
+  let settleTimer,frameStart=0,ratio=mobile?1:1.125,fastFrames=0
   const frameVisible=()=>user&&!document.hidden&&(wide.matches||current==='model')
   function returnPick(id,point){
     if(id!==request||!pendingHit)return
@@ -225,8 +193,12 @@ async function startModel(){
         parent.classList.remove('moving')
         window.captureGlass?.(canvas);window.paintControls?.()
       }
-      if(elapsed>48)ratio=Math.max(.65,Math.round(ratio*8-1)/8)
-      else if(elapsed<17&&!latest)ratio=Math.min(1.25,ratio+.125)
+      // Hold a stable render target across short bursts. Avoid reallocating every frame.
+      if(elapsed>38){ratio=Math.max(.625,ratio-.125);fastFrames=0}
+      else if(elapsed<16&&++fastFrames>=12){
+        ratio=Math.min(mobile?1:1.25,ratio+.125)
+        fastFrames=0
+      }
     }
     image.close?.()
     if(latest&&frameVisible()){
@@ -262,12 +234,20 @@ async function startModel(){
     rest=driver.rest
   }
   const nodes=rest.map(([name,pos,scale])=>({name,position:new T.Vector3(...pos),scale:new T.Vector3(...scale),visible:true}))
-  function scheduleFrame(){
+  function scheduleFrame(width,height){
     const moving=motion||transition||coasting||look||spinX||spinY||keys.size
-    const dpr=moving?Math.min(ratio,devicePixelRatio):Math.min(devicePixelRatio,mobile?1.45:1.6,Math.sqrt(2350000/(parent.clientWidth*parent.clientHeight)))
-    const frame={w:Math.max(1,Math.round(parent.clientWidth*dpr)),h:Math.max(1,Math.round(parent.clientHeight*dpr)),
+    const pixels=moving?(mobile?540000:1000000):2350000
+    const dpr=Math.min(devicePixelRatio,moving?ratio:mobile?1.45:1.6,Math.sqrt(pixels/(width*height)))
+    const packed=new Float32Array(nodes.length*7)
+    for(let i=0;i<nodes.length;i++){
+      const n=nodes[i]
+      n.position.toArray(packed,7*i)
+      n.scale.toArray(packed,7*i+3)
+      packed[7*i+6]=Number(n.visible)
+    }
+    const frame={w:Math.max(1,Math.round(width*dpr)),h:Math.max(1,Math.round(height*dpr)),
       position:camera.position.toArray(),rotation:camera.quaternion.toArray(),projection:camera.projectionMatrix.toArray(),
-      transforms:nodes.flatMap(n=>[...n.position.toArray(),...n.scale.toArray(),Number(n.visible)]),
+      transforms:packed,
       planes:renderer.clippingPlanes.map(p=>[p.normal.toArray(),p.constant]),inside,
       shadow:renderer.shadowMap.needsUpdate||latest?.shadow||false}
     renderer.shadowMap.needsUpdate=false
@@ -276,11 +256,12 @@ async function startModel(){
     if(moving){
       parent.classList.add('moving')
       clearTimeout(settleTimer)
-      settleTimer=setTimeout(()=>{dirty=true},170)
+      settleTimer=setTimeout(()=>{invalidate()},170)
     }else clearTimeout(settleTimer)
   }
   parent.append(canvas)
-  let flat=false,inside=false,dirty=true,transition=null,look=null
+  let last=performance.now(),raf=0,inTick=false
+  let flat=false,inside=false,dirty=false,transition=null,look=null
   let yaw=0,pitch=0,spinX=0,spinY=0,coasting=false
   let marking=false,draft=null,markTap=null
   const pinIcon=icon('pin',16)
@@ -301,7 +282,7 @@ async function startModel(){
     $('#mark').setAttribute('aria-pressed',marking)
     $('#mark-hint').hidden=!marking
     if(marking)toast('Коснитесь места поломки на карте лицея')
-    dirty=true
+    invalidate()
   }
   async function placeMark(clientX,clientY){
     if(modal.open||choices.open)return
@@ -314,20 +295,20 @@ async function startModel(){
     if(!hit)return toast('Коснитесь самой модели интерната')
     const room=inside?activeRoom:nearestRoom(hit.point)
     draft={x:+hit.point.x.toFixed(3),y:+hit.point.y.toFixed(3),z:+hit.point.z.toFixed(3),room}
-    dirty=true
+    invalidate()
     create('',room,draft)
   }
   $('#mark').onclick=()=>setMarking(!marking)
   window.addEventListener('tickets-changed',()=>{
     if(!user||role>1)setMarking(false)
     if(!modal.open)draft=null
-    dirty=true
+    invalidate()
   })
   function turn(dx,dy){
     yaw-=dx*.004
     pitch=Math.max(-1.54,Math.min(1.54,pitch-dy*.004))
     camera.rotation.set(pitch,yaw,0,'YXZ')
-    dirty=true
+    invalidate()
   }
   const overlay=$('#markers')
   $('#heatToggle').onclick=()=>{
@@ -355,15 +336,14 @@ async function startModel(){
     parent.append(button)
     return {button,id,point:coord(x,z,roomFloor(id)===1?.4:3.64)}
   })
-  function positionPins(){
+  function positionPins(width,height){
     const occupied=[]
     for(const {button,id,point} of destinations){
       const on=floor===roomFloor(id)&&flat&&!inside&&!marking&&pose[floor].height<.24
-      button.hidden=!on
-      if(!on)continue
+      if(!on){if(!button.hidden)button.hidden=true;continue}
       const p=transformPoint(point.clone(),floor).project(camera)
-      const x=(p.x+1)*parent.clientWidth/2,y=(1-p.y)*parent.clientHeight/2
-      button.hidden=Math.abs(p.z)>1||x<35||x>parent.clientWidth-65||y<110||y>parent.clientHeight-130||occupied.some(r=>Math.abs(x-r.x)<76&&Math.abs(y-r.y)<28)
+      const x=(p.x+1)*width/2,y=(1-p.y)*height/2
+      button.hidden=Math.abs(p.z)>1||x<35||x>width-65||y<110||y>height-130||occupied.some(r=>Math.abs(x-r.x)<76&&Math.abs(y-r.y)<28)
       if(!button.hidden){
         occupied.push({x,y});button.style.left=x+'px';button.style.top=y+'px'
       }
@@ -378,7 +358,6 @@ async function startModel(){
       }
     })
     const clusters=[]
-    const width=parent.clientWidth,height=parent.clientHeight
     if(user&&!split&&!motion&&!transition)for(const item of tickets){
       if(item.state>=2||(floor&&floor!==item.floor))continue
       const point=item.mx!=null?new T.Vector3(item.mx,item.my,item.mz):item.room?points[item.room-1]:null
@@ -410,11 +389,12 @@ async function startModel(){
         pins.set(key,pin)
       }
       const pin=pins.get(key)
+      pin.style.left=x+'px'
+      pin.style.top=y+'px'
+      if(pin.items&&pin.items.every((t,i)=>t===items[i]))return
       pin.items=items
       pin.style.setProperty('--hot',Math.min(1,items.length/4))
       pin.style.setProperty('--tone',String(Math.max(0,63-items.length*17)))
-      pin.style.left=x+'px'
-      pin.style.top=y+'px'
       if(cluster.draft){
         pin.className='draft'
         pin.innerHTML=pinIcon
@@ -435,7 +415,6 @@ async function startModel(){
       pins.delete(key)
     }
   }
-  window.addEventListener('tickets-changed',()=>{dirty=true})
   // Separate the two actual GLB storeys. The common stair returns to its
   // surveyed coordinates before a marker can be placed.
   // Preserve the GLB rest pose. Each storey scales about its own slab,
@@ -481,7 +460,7 @@ async function startModel(){
         node.position.copy(pos);node.position.y+=Math.min(.5,amount)*14
       }else node.visible=inside&&(!transition||camera.position.y<6.45&&camera.position.y<(floor===1?3.14:6.45))
     }
-    dirty=true
+    invalidate()
   }
   function separate(){
     const goal=!inside&&!marking&&(split||floor&&flat)?1:0
@@ -536,7 +515,7 @@ async function startModel(){
       if(floor===1&&!motion)planes.push(new T.Plane(new T.Vector3(0,-1,0),3.10))
     }
     renderer.clippingPlanes=planes
-    renderer.shadowMap.needsUpdate=dirty=true
+    renderer.shadowMap.needsUpdate=true;invalidate()
   }
   function overview(animate=true){
     invalidateHit()
@@ -608,18 +587,19 @@ async function startModel(){
 
     camera.aspect=w/h
     camera.updateProjectionMatrix()
-    dirty=true
+    invalidate()
   }
-  let resizeEnd
-  window.addEventListener('resize',()=>{clearTimeout(resizeEnd);resizeEnd=setTimeout(()=>{if(!inside&&parent.clientWidth)overview(false)},180)})
+
   resize()
-  let previousWidth=parent.clientWidth
+  let previousWidth=parent.clientWidth,previousHeight=parent.clientHeight
   new ResizeObserver(()=>{
+    const w=parent.clientWidth,h=parent.clientHeight
+    if(!w||!h||previousWidth===w&&previousHeight===h)return
+    previousWidth=w;previousHeight=h
     resize()
-    if(previousWidth!==parent.clientWidth&&!inside)overview(false)
-    previousWidth=parent.clientWidth
+    if(!inside)overview(false)
   }).observe(parent)
-  orbit.addEventListener('change',()=>{dirty=true;coasting=orbit.enableDamping})
+  orbit.addEventListener('change',()=>{invalidate();coasting=orbit.enableDamping})
   orbit.addEventListener('start',()=>{transition=null})
   $('#view').disabled=false
   $('#view').onchange=e=>{visit(+e.target.value);e.target.blur()}
@@ -643,7 +623,7 @@ async function startModel(){
     if(!e.isPrimary)return
     markTap={x:e.clientX,y:e.clientY,id:e.pointerId,time:e.timeStamp}
     if(!inside)return
-    if(transition){camera.copy(transition.after);transition=null;arrange();dirty=true}
+    if(transition){camera.copy(transition.after);transition=null;arrange();invalidate()}
     spinX=spinY=0
     yaw=camera.rotation.y
     pitch=camera.rotation.x
@@ -680,31 +660,38 @@ async function startModel(){
     if(look?.id!==e.pointerId)return
     if(e.type!=='pointerup'||e.timeStamp-look.time>75||reducedMotion.matches)spinX=spinY=0
     look=null
+    if(spinX||spinY)wakeMap()
   }
   canvas.onwheel=e=>{
     if(!inside)return
     camera.fov=Math.min(95,Math.max(36,camera.fov+e.deltaY*.038))
     camera.updateProjectionMatrix()
-    dirty=true
+    invalidate()
   }
   window.addEventListener('keydown',e=>{
     if(!inside||!user||modal.open||choices.open||/SELECT|INPUT|TEXTAREA/.test(e.target.tagName)) return
     if(e.code==='Escape')overview()
-    else keys.add(e.code)
+    else {keys.add(e.code);wakeMap()}
   })
   window.addEventListener('keyup',e=>keys.delete(e.code))
   window.addEventListener('blur',()=>{keys.clear();look=null;spinX=spinY=0})
   for(const el of document.querySelectorAll('[data-key]')){
-    el.onpointerdown=e=>{el.setPointerCapture(e.pointerId);keys.add(el.dataset.key)}
+    el.onpointerdown=e=>{el.setPointerCapture(e.pointerId);keys.add(el.dataset.key);wakeMap()}
     el.onlostpointercapture=()=>keys.delete(el.dataset.key)
   }
-  let last=performance.now()
+
+  function wakeMap(){
+    if(!raf&&!inTick&&frameVisible())raf=requestAnimationFrame(tick)
+  }
+  function invalidate(){dirty=true;wakeMap()}
   function tick(now){
-    const dt=Math.min(1/30,(now-last)/1000)
+    raf=0
+    const dt=Math.max(0,Math.min(1/30,(now-last)/1000))
     last=now
-    if(!frameVisible()){keys.clear();requestAnimationFrame(tick);return}
+    if(!frameVisible()){keys.clear();return}
+    inTick=true
     if(motion){
-      const t=Math.max(0,Math.min(1,(now-motion.time)/420)),k=1-(1-t)**4
+      const t=Math.max(0,Math.min(1,(now-motion.time)/530)),k=t*t*(3-2*t)
       amount=t===1?motion.goal:motion.a+(motion.goal-motion.a)*k
       for(const n of [1,2]){
         for(const key of ['lift','height','span']){
@@ -718,8 +705,8 @@ async function startModel(){
     }
     if(transition){
       const {before,after,start}=transition
-      const factor=Math.min(1,Math.max(0,(now-start)/(inside?560:420)))
-      const k=!inside?1-(1-factor)**4:factor<.5?4*factor*factor*factor:1-Math.pow(-2*factor+2,3)/2
+      const factor=Math.min(1,Math.max(0,(now-start)/(inside?580:530)))
+      const k=factor*factor*(3-2*factor)
       camera.position.lerpVectors(before.position,after.position,k)
       camera.quaternion.slerpQuaternions(before.quaternion,after.quaternion,k)
       if(transition.pivot){
@@ -736,7 +723,7 @@ async function startModel(){
       }
       camera.fov=before.fov+(after.fov-before.fov)*k
       camera.updateProjectionMatrix()
-      dirty=true
+      invalidate()
       if(factor===1){transition=null;arrange();renderer.shadowMap.needsUpdate=true}
     }
     if(!inside&&!transition&&coasting){
@@ -761,7 +748,7 @@ async function startModel(){
       const z=down('KeyW','ArrowUp')-down('KeyS','ArrowDown')
       const v=new T.Vector3(Math.cos(yaw)*x-Math.sin(yaw)*z,down('KeyE')-down('KeyQ'),-Math.sin(yaw)*x-Math.cos(yaw)*z)
       camera.position.addScaledVector(v.normalize(),dt*1.8)
-      dirty=true
+      invalidate()
     }
     if(dirty&&!inside&&!transition){
       camera.near=Math.max(.08,Math.min(16,(camera.position.distanceTo(orbit.target)-18)*.5))
@@ -769,21 +756,33 @@ async function startModel(){
     }
     if(dirty&&user&&(wide.matches||current==="model")){
       camera.updateMatrixWorld()
-      positionPins()
-      scheduleFrame()
+      const width=parent.clientWidth,height=parent.clientHeight
+      if(width&&height){
+        positionPins(width,height)
+        scheduleFrame(width,height)
+      }
       dirty=false
     }
-    requestAnimationFrame(tick)
+    inTick=false
+    if(dirty||motion||transition||coasting||(!look&&(spinX||spinY))||keys.size)wakeMap()
   }
-  window.addEventListener('model-open',()=>{dirty=true})
+  window.addEventListener('model-open',invalidate)
+  wide.addEventListener('change',invalidate)
   window.addEventListener('route-change',()=>{keys.clear();spinX=spinY=0;look=markTap=null})
-  document.addEventListener('visibilitychange',()=>{dirty=true;keys.clear()})
+  document.addEventListener('visibilitychange',()=>{invalidate();keys.clear()})
   overview(false)
   if(pendingLocation) locate(pendingLocation)
-  tick(last)
+  wakeMap()
 }
 let started=false
-function loadEngine(){
+async function loadEngine(){
+  if(location.protocol==='file:'&&window.demoState&&!window.embeddedMap){
+    await new Promise((resolve,reject)=>{
+      const script=document.createElement('script')
+      script.src='assets/offline-map.js'
+      script.onload=resolve;script.onerror=reject;document.head.append(script)
+    })
+  }
   if(window.Lyceum3D)return Promise.resolve()
   return new Promise((resolve,reject)=>{
     const script=document.createElement('script')
@@ -793,8 +792,17 @@ function loadEngine(){
     document.head.append(script)
   })
 }
+function preloadMap(){
+  if(preloadMap.done||!user)return
+  preloadMap.done=true
+  requestAnimationFrame(()=>requestAnimationFrame(()=>{
+    loadEngine().catch(()=>{})
+    if(location.protocol!=='file:')fetch(new URL('assets/lyceum.glb',document.baseURI),{cache:'force-cache'}).catch(()=>{})
+    ensureModel()
+  }))
+}
 function ensureModel(){
-  if(started||!user||(!wide.matches&&current!=='model'))return
+  if(started||!user)return
   started=true
   requestAnimationFrame(()=>requestAnimationFrame(()=>loadEngine().then(startModel).catch(mapFailed)))
 }
@@ -806,7 +814,6 @@ function mapFailed(error){
     $('#loading button').onclick=()=>showGallery(1)
 }
 const wide=matchMedia('(min-width:761px)')
-ensureModel()
-window.addEventListener('tickets-changed',ensureModel)
+window.addEventListener('tickets-changed',()=>{preloadMap();if(wide.matches)ensureModel()})
 wide.addEventListener('change',e=>{if(e.matches)ensureModel()})
 window.addEventListener('model-open',ensureModel)
